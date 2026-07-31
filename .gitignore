@@ -39,3 +39,6 @@ generator/snmp.yml
 # Local binaries and MIB trees (at any directory depth).
 bin/
 mibs/
+
+# Local output/runtime config with machine-specific endpoints.
+outputs.yml

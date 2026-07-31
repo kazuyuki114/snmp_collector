@@ -17,9 +17,11 @@ modules:
   # Default IF-MIB interfaces table with ifIndex.
   if_mib:
     walk:
+      - *system_walk
       - &if_interfaces_walk "IF-MIB::interfaces"
       - &if_x_table_walk "IF-MIB::ifXTable"
     lookups:
+      - *system_or_lookup
       - &if_alias_lookup
         source_indexes: [ifIndex]
         lookup: "IF-MIB::ifAlias"
@@ -48,8 +50,11 @@ modules:
 
   readynas:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.4526               # Raid/Disks status
 
+    lookups:
+      - *system_or_lookup
   qnap_nas:
     walk:
       - *system_walk
@@ -166,6 +171,9 @@ modules:
 # Cisco Wireless LAN Controller
   cisco_wlc:
     walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
       - 1.3.6.1.4.1.14179.2.1.1.1.38   # bsnDot11EssNumberofMobileStations
       - 1.3.6.1.4.1.14179.2.2.2.1.2    # bsnAPIfType
       - 1.3.6.1.4.1.14179.2.2.2.1.4    # bsnAPIfPhyChannelNumber
@@ -174,6 +182,10 @@ modules:
       - 1.3.6.1.4.1.14179.2.2.13.1.3   # bsnAPIfLoadChannelUtilization
       - 1.3.6.1.4.1.14179.2.2.15.1.21  # bsnAPIfDBNoisePower
     lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
       - source_indexes: [bsnDot11EssIndex]
         lookup: bsnDot11EssSsid
         drop_source_indexes: true
@@ -186,6 +198,9 @@ modules:
 
   cisco_device:
     walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
       - CISCO-PROCESS-MIB::cpmCPUTotal1minRev
       - CISCO-PROCESS-MIB::cpmCPUTotal5minRev
       - CISCO-PROCESS-MIB::cpmCore1min
@@ -204,6 +219,10 @@ modules:
       - CISCO-IMAGE-MIB::ciscoImageString
       - CISCO-ENHANCED-IMAGE-MIB::ceImageTable
     lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
       - source_indexes: [entPhysicalIndex]
         lookup: CISCO-ENTITY-SENSOR-MIB::entSensorScale
       - source_indexes: [entPhysicalIndex]
@@ -240,6 +259,7 @@ modules:
 
   cisco_fc_fe:
     walk:
+      - *system_walk
       - CISCO-FC-FE-MIB::fcIfInvalidCrcs
       - CISCO-FC-FE-MIB::fcIfFramesDiscard
       - CISCO-FC-FE-MIB::fcIfInvalidTxWords
@@ -250,6 +270,7 @@ modules:
       - CISCO-FC-FE-MIB::fcIfCurrRxBbCredit
       - CISCO-FC-FE-MIB::fcIfCurrTxBbCredit
     lookups:
+      - *system_or_lookup
       - source_indexes: [ifIndex]
         lookup: "IF-MIB::ifAlias"
       - source_indexes: [ifIndex]
@@ -260,15 +281,21 @@ modules:
 # Dell OpenManage MIBs
   dell:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.674.10892.5.2 # statusGroup
       - 1.3.6.1.4.1.674.10892.5.4 # systemDetailsGroup
       - 1.3.6.1.4.1.674.10892.5.5 # storageDetailsGroup
 
+    lookups:
+      - *system_or_lookup
 # DELL-RAC-MIB
   dell_rac:
     walk:
+      - *system_walk
       - DELL-RAC-MIB::drsCMCPowerTable
       - DELL-RAC-MIB::drsCMCPSUTable
+    lookups:
+      - *system_or_lookup
     overrides:
       drsKWhCumulativeTime:
         type: DisplayString
@@ -372,10 +399,18 @@ modules:
 # Dell network (Force10)
   dell_network:
     walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
       - DELL-NETWORKING-CHASSIS-MIB::dellNetCpuUtilTable
       - DELL-NETWORKING-CHASSIS-MIB::dellNetPowerSupplyTable
       - DELL-NETWORKING-CHASSIS-MIB::dellNetSwModuleTable
       - DELL-NETWORKING-CHASSIS-MIB::dellNetFlashStorageTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
     overrides:
       dellNetPowerSupplyIndex:
         ignore: true
@@ -390,22 +425,39 @@ modules:
 # D-Link managed switches (DES-3200)
   dlink:
     walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
       - AGENT-GENERAL-MIB::agentCPUutilization
       - AGENT-GENERAL-MIB::agentDRAMutilizationTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
     overrides:
       agentDRAMutilizationUnitID:
         ignore: true
 # MES 2448P
   eltex_mes:
     walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
       - ELTEX-MES-ISS-CPU-UTIL-MIB::eltMesIssCpuUtilLast5Seconds # CPU 0-100%
       - ELTEX-MES-ISS-CPU-UTIL-MIB::eltMesIssCpuUtilLastMinute # CPU 0-100%
       - ELTEX-MES-ISS-CPU-UTIL-MIB::eltMesIssCpuUtilLast5Minutes # CPU 0-100%
       - ARICENT-ISS-MIB::issSwitchCurrentRAMUsage # Memory
 
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
 # HPE MIBs
   hpe:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.232.1.2.2.1.1     # CPU
       - 1.3.6.1.4.1.232.11            # Firmware version
       - 1.3.6.1.4.1.232.14            # Asmd agent IDE/SATA
@@ -421,6 +473,8 @@ modules:
       - 1.3.6.1.4.1.232.6.2.9         # Power supply
       - 1.3.6.1.4.1.232.9.2.2         # ILO Module
 
+    lookups:
+      - *system_or_lookup
 # APC/Schneider UPS Network Management Cards
 #
 # Note: older management cards only support SNMP v1 (AP9606 and
@@ -438,6 +492,7 @@ modules:
 # Download site: http://www.apc.com/us/en/tools/download/index.cfm
   apcups:
     walk:
+      - *system_walk
       - PowerNet-MIB::upsBattery      # 1.3.6.1.4.1.318.1.1.1.2
       - PowerNet-MIB::upsInput        # 1.3.6.1.4.1.318.1.1.1.3
       - PowerNet-MIB::upsOutput       # 1.3.6.1.4.1.318.1.1.1.4
@@ -450,6 +505,7 @@ modules:
       - 1.3.6.1.4.1.318.1.1.26.8.3    # rPDU2BankStatusTable
       - 1.3.6.1.4.1.318.1.1.26.10.2.2 # rPDU2SensorTempHumidityStatusTable
     lookups:
+      - *system_or_lookup
       - source_indexes: [upsOutletGroupStatusIndex]
         lookup: upsOutletGroupStatusName
         drop_source_indexes: true
@@ -644,10 +700,12 @@ modules:
   servertech_sentry3:
     max_repetitions: 4 # See https://github.com/prometheus/snmp_exporter/issues/1080
     walk:
+      - *system_walk
       - "Sentry3-MIB::infeedTable"  # 1.3.6.1.4.1.1718.3.2.2
       - "Sentry3-MIB::outletTable"  # 1.3.6.1.4.1.1718.3.2.3
       - "Sentry3-MIB::branchTable"  # 1.3.6.1.4.1.1718.3.2.7
     lookups:
+      - *system_or_lookup
       - source_indexes: [towerIndex, infeedIndex]
         lookup: infeedID
       - source_indexes: [towerIndex, infeedIndex]
@@ -674,6 +732,7 @@ modules:
 # https://cdn10.servertech.com/assets/documents/documents/815/original/Sentry4.mib
   servertech_sentry4:
     walk:
+      - *system_walk
       - "Sentry4-MIB::st4InputCordMonitorTable"   # 1.3.6.1.4.1.1718.4.1.3.3
       - "Sentry4-MIB::st4LineMonitorTable"        # 1.3.6.1.4.1.1718.4.1.4.3
       - "Sentry4-MIB::st4PhaseMonitorTable"       # 1.3.6.1.4.1.1718.4.1.5.3
@@ -682,6 +741,7 @@ modules:
       - "Sentry4-MIB::st4TempSensorMonitorTable"  # 1.3.6.1.4.1.1718.4.1.9.3
       - "Sentry4-MIB::st4FanSensorMonitorTable"   # 1.3.6.1.4.1.1718.4.1.14.3
     lookups:
+      - *system_or_lookup
       - source_indexes: [st4UnitIndex, st4InputCordIndex]
         lookup: st4InputCordID
       - source_indexes: [st4UnitIndex, st4InputCordIndex]
@@ -734,6 +794,8 @@ modules:
 #
   paloalto_fw:
     walk:
+      - HOST-RESOURCES-MIB::hrDevice
+      - HOST-RESOURCES-MIB::hrStorage
       - *system_walk
       - *if_interfaces_walk
       - *if_x_table_walk
@@ -781,8 +843,16 @@ modules:
 #
   arista_sw:
     walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
       - 1.3.6.1.4.1.30065.3.1.1 # aristaSwFwdIp
 
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
 # Sophos XG
 #
 # Sophos XG MIBs can be found here:
@@ -792,11 +862,21 @@ modules:
 #
   sophos_xg:
     walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - HOST-RESOURCES-MIB::hrDevice
+      - HOST-RESOURCES-MIB::hrStorage
       - 1.3.6.1.4.1.2604.5.1.1 # sfosXGDeviceInfo
       - 1.3.6.1.4.1.2604.5.1.2 # sfosXGDeviceStats
       - 1.3.6.1.4.1.2604.5.1.3 # sfosXGServiceStatus
       - 1.3.6.1.4.1.2604.5.1.4 # sfosXGHAStats
       - 1.3.6.1.4.1.2604.5.1.5 # sfosXGLicenseDetails
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
     overrides:
       # Info
       sfosCurrentDate:
@@ -917,6 +997,7 @@ modules:
 #
   synology:
     walk:
+      - *system_walk
       - SYNOLOGY-SYSTEM-MIB::synoSystem         # 1.3.6.1.4.1.6574.1
       - SYNOLOGY-DISK-MIB::synoDisk             # 1.3.6.1.4.1.6574.2
       - SYNOLOGY-RAID-MIB::synoRaid             # 1.3.6.1.4.1.6574.3
@@ -927,6 +1008,7 @@ modules:
       - SYNOLOGY-SPACEIO-MIB::spaceIO           # 1.3.6.1.4.1.6574.102
       - SYNOLOGY-ISCSILUN-MIB::synologyiSCSILUN # 1.3.6.1.4.1.6574.104
     lookups:
+      - *system_or_lookup
       - source_indexes: [spaceIOIndex]
         lookup: spaceIODevice
         drop_source_indexes: true
@@ -984,42 +1066,58 @@ modules:
 #
   ucd_la_table:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.2021.10.1.2 # laNames
       - 1.3.6.1.4.1.2021.10.1.5 # laLoadInt
       - 1.3.6.1.4.1.2021.10.1.6 # laLoadFloat
     lookups:
+      - *system_or_lookup
       - source_indexes: [laIndex]
         lookup: laNames
         drop_source_indexes: true
   ucd_memory:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.2021.4 # memory
+    lookups:
+      - *system_or_lookup
   ucd_system_stats:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.2021.11 # systemStats
 
+    lookups:
+      - *system_or_lookup
 # Ubiquiti / AirFiber
 #
 # https://www.ui.com/downloads/firmwares/airfiber5X/v4.0.5/UBNT-MIB.txt
 #
   ubiquiti_airfiber:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.41112.1.3 #ubntAirFiber
 
+    lookups:
+      - *system_or_lookup
 # Ubiquiti / AirMAX
 #
 # https://dl.ubnt.com/firmwares/airos-ubnt-mib/ubnt-mib.zip
 #
   ubiquiti_airmax:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.41112.1.4 # ubntAirMAX
 
+    lookups:
+      - *system_or_lookup
 # Ubiquiti / AirOS (nanoStation etc, old firmwares)
   ubiquiti_airos:
     walk:
+      - *system_walk
       - FROGFOOT-RESOURCES-MIB::loadTable
       - FROGFOOT-RESOURCES-MIB::memory
     lookups:
+      - *system_or_lookup
       - source_indexes: [loadIndex]
         lookup: "FROGFOOT-RESOURCES-MIB::loadDescr"
     overrides:
@@ -1036,8 +1134,10 @@ modules:
 #
   ubiquiti_unifi:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.41112.1.6 # ubntUniFi
     lookups:
+      - *system_or_lookup
       - source_indexes: [unifiVapIndex]
         lookup: unifiVapName
       - source_indexes: [unifiVapIndex]
@@ -1050,6 +1150,7 @@ modules:
 # https://github.com/acassen/keepalived/blob/v2.3.4/doc/VRRPv3-MIB.txt
   keepalived:
     walk:
+      - *system_walk
       - vrrpInstanceTable # Table of VRRP instances.
       - vrrpSyncGroupTable # Table of sync groups.
       - virtualServerGroupTable # Table of virtual server groups.
@@ -1057,6 +1158,8 @@ modules:
       - realServerTable # Table of real servers. This includes regular real servers and sorry servers.
       - vrrpRouterStatsTable # Table of VRRP statistics.
       - vrrpv3StatisticsTable # Table of VRRPv3 statistics.
+    lookups:
+      - *system_or_lookup
     overrides:
       vrrpSyncGroupScriptMaster:
         ignore: true # Non-metric display string.
@@ -1091,10 +1194,12 @@ modules:
 # https://support.kemptechnologies.com/hc/en-us/articles/202375677-LoadMaster-SNMP-MIB-s
   kemp_loadmaster:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.12196.13.0 # VSdesc
       - 1.3.6.1.4.1.12196.13.1 # VSentry
       - 1.3.6.1.4.1.12196.13.2 # RSentry
     lookups:
+      - *system_or_lookup
       - source_indexes: [vSidx]
         lookup: 1.3.6.1.4.1.12196.13.1.1.13 # vSName
     overrides:
@@ -1141,6 +1246,7 @@ modules:
 # https://www.iana.org/assignments/ianaprinter-mib/ianaprinter-mib.xhtml
   printer_mib:
     walk:
+      - *system_walk
       - prtGeneralReset
       - prtConsoleDisable
       - prtGeneralPrinterName
@@ -1155,6 +1261,7 @@ modules:
       - prtMarkerSuppliesMaxCapacity
       - prtMarkerSuppliesType
     lookups:
+      - *system_or_lookup
       - source_indexes: [hrDeviceIndex, prtMarkerSuppliesIndex]
         lookup: prtMarkerSuppliesType
       - source_indexes: [hrDeviceIndex, prtMarkerSuppliesIndex]
@@ -1209,6 +1316,7 @@ modules:
 # https://cdn.raritan.com/download/PX/v1.5.20/PDU-MIB.txt
   raritan:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.13742.4.1.20.2.1.7 # inletCurrent
       - 1.3.6.1.4.1.13742.4.1.20.2.1.8 # inletVoltage
       - 1.3.6.1.4.1.13742.4.1.20.2.1.9 # inletActivePower
@@ -1220,6 +1328,7 @@ modules:
       - 1.3.6.1.4.1.13742.4.1.2.2.1.7  # outletActivePower
       - 1.3.6.1.4.1.13742.4.1.3.1.5    # unitCpuTemp
     lookups:
+      - *system_or_lookup
       - source_indexes: [outletIndex]
         lookup: outletLabel
     overrides:
@@ -1232,6 +1341,7 @@ modules:
 # https://cdn1.raritan.com/download/pdu-g2/4.3.10/AssetManagement_MIB_4.3.10_51837.txt
   raritan_pdu2:
     walk:
+      - *system_walk
       # Nameplate (device identification)
       - "PDU2-MIB::nameplateTable"
       # Unit configuration
@@ -1259,6 +1369,7 @@ modules:
       # Transfer switch measurements
       - "PDU2-MIB::transferSwitchSensorMeasurementsTable"
     lookups:
+      - *system_or_lookup
       - source_indexes: [pduId]
         lookup: "PDU2-MIB::pduName"
       - source_indexes: [pduId, inletId]
@@ -1300,6 +1411,7 @@ modules:
 # https://cdn1.raritan.com/download/pdu-g2/4.3.10/AssetManagement_MIB_4.3.10_51837.txt
   raritan_assetmanagement:
     walk:
+      - *system_walk
       # Asset strip count and default LED colors
       - "ASSETMANAGEMENT-MIB::assetStripCount"
       - "ASSETMANAGEMENT-MIB::defaultLEDColorConnected"
@@ -1311,6 +1423,7 @@ modules:
       # Blade extension table (for blade servers)
       - "ASSETMANAGEMENT-MIB::bladeExtensionTable"
     lookups:
+      - *system_or_lookup
       - source_indexes: [assetStripID]
         lookup: "ASSETMANAGEMENT-MIB::assetStripName"
       - source_indexes: [assetStripID, rackUnitID]
@@ -1345,6 +1458,7 @@ modules:
 # The circuit table in the infrapower MIB is invalid as it has a table (circuitTable) nested inside another table (pduTable), and this invalid setup then confuses the generator.
   infrapower_pdu:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.34550.20.2.1.1.1.1 # pduIndex
       - 1.3.6.1.4.1.34550.20.2.1.1.1.6 # pduName
       - 1.3.6.1.4.1.34550.20.2.1.1.1.7 # pduLocation
@@ -1352,6 +1466,7 @@ modules:
       - 1.3.6.1.4.1.34550.20.2.1.1.1.14 # pduMainLoadAmp
       - 1.3.6.1.4.1.34550.20.2.1.1.1.17 # pduMainActivePower
     lookups:
+      - *system_or_lookup
       - source_indexes: [pduIndex]
         lookup: pduName
       - source_indexes: [pduIndex]
@@ -1387,12 +1502,14 @@ modules:
 # https://www.vertiv.com/492204/contentassets/b00273585e0a453a9c983523e8a0d6ff/lgpmib-unix_rev16.tar
   liebert_pdu:
     walk:
+      - *system_walk
       - lgpPduTable
       - lgpPduPsTable
       - lgpPduPsLineTable
       - lgpPduRcpTable
       - lgpPduAuxSensorTable
     lookups:
+      - *system_or_lookup
       - source_indexes: [lgpPduEntryIndex]
         lookup: lgpPduEntrySysAssignLabel
       - source_indexes: [lgpPduPsEntryIndex]
@@ -1406,8 +1523,10 @@ modules:
 # http://download2.mikrotik.com/Mikrotik.mib
   mikrotik:
     walk:
+      - *system_walk
       - "MIKROTIK-MIB::mikrotik"
     lookups:
+      - *system_or_lookup
       - source_indexes: [ifIndex]
         lookup: ifName
       - source_indexes: [mtxrInterfaceStatsIndex]
@@ -1451,28 +1570,39 @@ modules:
 # https://www.cyberpowersystems.com/product/software/mib-files/mib-v211/
   cyberpower:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.3808.1.1.1 # ups
       - 1.3.6.1.4.1.3808.1.1.4 # environmentSensor
       - 1.3.6.1.4.1.3808.1.1.5 # ats
       - 1.3.6.1.4.1.3808.1.1.6 # ePDU2
+    lookups:
+      - *system_or_lookup
 #
 # TP LINK EAP
 # http://static.tp-link.com/EAP_Private_Mibs_1.0.zip
   eap:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.11863.10.1.1.1  # client count
 
+    lookups:
+      - *system_or_lookup
 #
 # HOST-RESOURCES-MIB
 #
 # http://www.net-snmp.org/docs/mibs/host.html
   hrSystem:
     walk:
+      - *system_walk
       - "HOST-RESOURCES-MIB::hrSystem"
+    lookups:
+      - *system_or_lookup
   hrStorage:
     walk:
+      - *system_walk
       - "HOST-RESOURCES-MIB::hrStorage"
     lookups:
+      - *system_or_lookup
       - source_indexes: [hrStorageIndex]
         lookup: "HOST-RESOURCES-MIB::hrStorageDescr"
       - source_indexes: [hrStorageIndex]
@@ -1486,8 +1616,10 @@ modules:
         ignore: true
   hrDevice:
     walk:
+      - *system_walk
       - "HOST-RESOURCES-MIB::hrDevice"
     lookups:
+      - *system_or_lookup
       - source_indexes: [hrDeviceIndex]
         lookup: "HOST-RESOURCES-MIB::hrDeviceDescr"
       - source_indexes: [hrDeviceIndex]
@@ -1509,14 +1641,23 @@ modules:
         ignore: true
   hrSWRun:
     walk:
+      - *system_walk
       - "HOST-RESOURCES-MIB::hrSWRun"
+    lookups:
+      - *system_or_lookup
   hrSWRunPerf:
     walk:
+      - *system_walk
       - "HOST-RESOURCES-MIB::hrSWRunPerf"
+    lookups:
+      - *system_or_lookup
   hrSWInstalled:
     walk:
+      - *system_walk
       - "HOST-RESOURCES-MIB::hrSWInstalled"
 
+    lookups:
+      - *system_or_lookup
 #
 # Powercom MIBs
 #
@@ -1524,6 +1665,7 @@ modules:
 #
   powercom:
     walk:
+      - *system_walk
       - 1.3.6.1.4.1.935.1.1.1.1.1.1   # upsBaseIdentModel
       - 1.3.6.1.4.1.935.1.1.1.1.2.1   # upsSmartIdentFirmwareRevision
       - 1.3.6.1.4.1.935.1.1.1.1.2.2   # upsSmartIdentDateOfManufacture
@@ -1582,6 +1724,8 @@ modules:
       - 1.3.6.1.4.1.935.1.1.1.9.2.2   # upsEnvUnderTemperature
       - 1.3.6.1.4.1.935.1.1.1.9.2.3   # upsEnvOverHumidity
       - 1.3.6.1.4.1.935.1.1.1.9.2.4   # upsEnvUnderHumidity
+    lookups:
+      - *system_or_lookup
   # tplink ddm information for sfps
   #
   # Downloads can be found here:
@@ -1590,6 +1734,7 @@ modules:
   # tested against TL SG3428X
   tplink-ddm:
     walk:
+      - *system_walk
       - ddmStatusBiasCurrent
       - ddmStatusLossSignal
       - ddmStatusRxPow
@@ -1598,6 +1743,7 @@ modules:
       - ddmStatusTxPow
       - ddmStatusVoltage
     lookups:
+      - *system_or_lookup
       - source_indexes: [ifIndex]
         lookup: ifAlias
       - source_indexes: [ifIndex]
@@ -1651,10 +1797,18 @@ modules:
               value: '$1'
   cisco_imc:
     walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
       - 1.3.6.1.4.1.9.9.719.1.45.1.1.6  #cucsStorageControllerOperState
       - 1.3.6.1.4.1.9.9.719.1.1.1.1.11  #cucsFaultDescription
       - 1.3.6.1.4.1.9.9.719.1.1.1.1.20  #cucsFaultSeverity
 
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
   # Juniper
   #
   # https://apps.juniper.net/mib-explorer/
@@ -1754,6 +1908,9 @@ modules:
 # http://www.rtpro.yamaha.co.jp/RT/docs/mib/yamaha-private-mib.zip
   yamaha_rt:
     walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
       - yrhMemorySize
       - yrhMemoryUtil
       - yrhCpuUtil5sec
@@ -1764,6 +1921,11 @@ modules:
       - yrhMultiCpuUtil5min
       - yrfRevision
       - yrfUpTime
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
     overrides:
       yrhMemoryUtil:
         scale: 0.01
@@ -1790,6 +1952,7 @@ modules:
 # * SNMP: see "Protocol Driver Manual - SNMP STD" at https://us.msasafety.com/smc/protocols
   fieldserver:
     walk:
+      - *system_walk
       - "FIELDSERVER-STD-MIB-v1-00aF::analogInputsTable"
       - "FIELDSERVER-STD-MIB-v1-00aF::analogOutputsTable"
       - "FIELDSERVER-STD-MIB-v1-00aF::analogValuesTable"
@@ -1816,6 +1979,7 @@ modules:
         type: DisplayString
         ignore: true
     lookups:
+      - *system_or_lookup
       - source_indexes:
           - aiValue
         lookup: aiDescription
@@ -1840,6 +2004,7 @@ modules:
 
   ups_mib:
     walk:
+      - *system_walk
       - "UPS-MIB::upsIdent"
       - "UPS-MIB::upsBattery"
       - "UPS-MIB::upsInput"
@@ -1849,6 +2014,8 @@ modules:
       - "UPS-MIB::upsTest"
       - "UPS-MIB::upsControl"
       - "UPS-MIB::upsConfig"
+    lookups:
+      - *system_or_lookup
     overrides:
       upsInputFrequency:
         scale: 0.1
