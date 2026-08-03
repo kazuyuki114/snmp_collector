@@ -18,6 +18,7 @@ Xây dựng một dịch vụ Go tên tạm thời `snmp-collector` với các �
 - Gửi dữ liệu tới đúng **một output đang active tại một thời điểm** — chọn giữa Prometheus Remote Write (Grafana Mimir) hoặc ClickHouse qua cấu hình (`output.type`), không chạy song song cả hai.
 - Có HTTP server quản trị cho health và self-metrics, nhưng HTTP không được dùng để trigger polling.
 - Có khả năng nhận bug fix từ upstream `snmp_exporter` với mức xung đột thấp.
+- Chủ động ping (ICMP) từng device theo lịch riêng, độc lập với SNMP polling, xuất metric tương thích `network_exporter` (`ping_status`, `ping_rtt_seconds`, `ping_loss_percent`, ...) để phân biệt device down và SNMP agent down.
 
 ## 2. Các quyết định bắt buộc
 
@@ -36,6 +37,7 @@ Coding agent phải tuân thủ các quyết định sau:
 11. Không tự động walk toàn bộ enterprise OID tree chỉ vì MIB tồn tại.
 12. Giữ một HTTP endpoint `/metrics` để giám sát chính collector.
 13. Code mỗi feature bao gồm test và phải tạo branch mới feat/[Tên feature]
+14. Ping (ICMP) là job kind độc lập với SNMP poll: lịch chạy, timeout và backoff riêng, không dùng chung `DeviceState`/no-overlap rule ở mục 10 với SNMP; quy tắc "tối đa một job đang chạy" áp dụng riêng cho từng job kind trên cùng một device.
 ## 3. Ngoài phạm vi phiên bản đầu
 
 - Giao diện UI đầy đủ. (Tạm thời chưa cần)
@@ -111,7 +113,7 @@ So với phương án ban đầu, đã bỏ:
 - **`cmd/`**: `main.go` ở root như upstream; chỉ có một binary chính, còn `generator/main.go` đã là binary compiler riêng — không cần layout multi-binary kiểu `cmd/`.
 - **`internal/`**: bỏ hoàn toàn. Đây là service standalone, không phải library công khai cho project khác import, nên Go `internal/` visibility không mang lại giá trị, chỉ tạo thêm một lớp di chuyển thư mục không cần thiết.
 - **`pkg/snmpcore`**: bỏ. `scraper/` + `collector/` hiện tại đã đúng vai trò SNMP polling core; không cần bọc thêm một package trừu tượng phía trên.
-- **`mib-catalog/`, `profiles-src/`, `profiles-compiled/`**: bỏ, dùng lại `generator/mibs/`, `generator/mib-patches/`, `generator.yml` (nguồn) → `snmp.yml` (compiled, ở root) đã có sẵn từ upstream. Chỉ bổ sung `generator/mibs/manifest.yaml` cho metadata license/checksum (xem mục 11).
+- **`mib-catalog/`, `profiles-src/`, `profiles-compiled/`**: bỏ, dùng lại `generator/mibs/`, `generator/mib-patches/`, `generator.yml` (nguồn) → `snmp.yml` (compiled, ở root) đã có sẵn từ upstream. Chỉ bổ sung `generator/mibs/manifest.yaml` cho metadata license/checksum (xem mục 12).
 - **`internal/worker`, `internal/pipeline`**: gộp vào `scheduler/` và `output/` tương ứng thay vì tách thêm package riêng.
 - **`internal/profile`**: không cần; profile snapshot dựng trực tiếp từ `config.Config` (đã có ở `config/`) mỗi lần hot reload.
 - **`internal/adminhttp`**: không tách ngay; giữ handler trong `main.go` như hiện tại (upstream vốn đã wiring `net/http`/`/metrics` ở đó) cho đến khi phình to mới tách riêng — tránh refactor khi chưa cần.
@@ -257,7 +259,8 @@ Validation bắt buộc:
 
 - `id` duy nhất và ổn định.
 - Address hợp lệ và không chứa credential.
-- Profile tồn tại.
+- `profile`/`auth` là optional theo cặp: cả hai cùng có (device SNMP bình thường) hoặc cả hai cùng bỏ trống (device "ping-only" — chỉ tham gia ping scheduler ở mục 11, không tạo SNMP job). Chỉ có một trong hai là lỗi cấu hình.
+- Nếu có `profile`/`auth`: cả hai phải tồn tại trong `snmp.yml`.
 - Interval lớn hơn timeout hoặc có policy rõ ràng để skip overlap.
 - Label name/value hợp lệ với Prometheus.
 - Không cho phép label `__name__` từ device config.
@@ -394,9 +397,193 @@ Metric bắt buộc:
 
 Không đưa passphrase, IP nhạy cảm hoặc arbitrary error string vào label.
 
-## 11. MIB catalog và compiler
+## 11. Ping (ICMP) monitoring
 
-### 11.1 Nguyên tắc
+### 11.1 Mục tiêu
+
+Bổ sung khả năng kiểm tra reachability ở tầng ICMP, độc lập với SNMP polling, để:
+
+- Phân biệt "device down" (không trả lời ping) với "SNMP agent down/misconfigured" (ping OK nhưng SNMP timeout/auth fail).
+- Có tín hiệu latency/loss nhanh hơn chu kỳ SNMP poll (thường dài hơn vì WALK nặng).
+- Tái sử dụng dashboard/alert Grafana hiện có của `network_exporter` bằng cách giữ đúng tên và ngữ nghĩa metric.
+
+Ping KHÔNG thay thế SNMP polling và không dùng để quyết định enable/disable SNMP job; hai subsystem chạy song song, độc lập failure domain.
+
+### 11.2 Vị trí trong kiến trúc
+
+Package mới `pinger/`, ngang hàng `scheduler/`, giữ nguyên nguyên tắc layout phẳng ở mục 5:
+
+```text
+pinger/                        # MỚI: ICMP probe engine + PingScheduler riêng biệt
+├── prober.go                  # gửi ICMP echo, đo RTT, đếm loss
+├── stats.go                   # best/worst/mean/sum/sd/usd/csd/range/loss%
+└── scheduler.go               # min-heap + worker pool riêng, tách khỏi scheduler/ SNMP
+```
+
+`pinger/` không phụ thuộc `scraper/`/`collector/`; chỉ dùng chung `inventory/` (đọc device target/labels), `sample/` (internal Sample model) và `output/` (OutputManager) từ mục 7 và 14.
+
+### 11.3 Lịch chạy (scheduling) — độc lập với SNMP
+
+Ping dùng scheduler riêng, tái dùng đúng pattern ở mục 10 (min-heap, worker pool bounded, no-overlap) nhưng là một **job kind khác**, không chia sẻ `DeviceState` với SNMP:
+
+```go
+type PingState struct {
+    DeviceID       string
+    NextRun        time.Time
+    Running        bool
+    FailureCount   uint32
+    LastStartedAt  time.Time
+    LastFinishedAt time.Time
+}
+```
+
+Lý do tách biệt: SNMP interval thường dài (vd 60s, WALK nặng), trong khi ping cần tần suất cao hơn (vd 15s) để phát hiện mất kết nối sớm. Một device có thể có SNMP job và Ping job chạy đồng thời, không block nhau; lỗi/backoff của bên này không ảnh hưởng bên kia.
+
+### 11.4 Cấu hình
+
+Bổ sung block `ping` vào Collector config (mục 8.1) cho default toàn cục:
+
+```yaml
+ping:
+  enabled: true
+  interval: 15s
+  timeout: 3s
+  count: 5              # số gói ICMP echo mỗi probe cycle, giống network_exporter
+  maxCount: 20          # giới hạn cứng theo cấu hình cho mỗi probe cycle
+  payloadSize: 56
+  privileged: false      # false: unprivileged ICMP datagram socket (SOCK_DGRAM)
+  metricPrefix: ""       # "" giữ nguyên tên network_exporter (ping_up, ping_status, ...);
+                          # có thể set vd "snmpcollector_" để đổi namespace sau này
+  workers: 50
+  queueSize: 200
+```
+
+Bổ sung override theo device trong Device inventory (mục 8.2):
+
+```yaml
+devices:
+  - id: core-switch-01
+    address: udp://10.10.10.1:161
+    profile: cisco-catalyst@1.2.0
+    credentialRef: vault://network-snmp/data/devices/core-switch-01
+    interval: 60s
+    timeout: 45s
+    enabled: true
+    labels:
+      site: dc01
+      vendor: cisco
+      role: core
+    ping:
+      enabled: true        # có thể tắt ping riêng cho từng device
+      target: 10.10.10.1   # mặc định: suy ra từ host trong address nếu bỏ trống
+      interval: 15s         # override default toàn cục nếu cần
+      timeout: 3s
+      count: 5
+```
+
+Validation bổ sung (mở rộng mục 8.2):
+
+- `ping.target` (hoặc host suy ra từ `address`) phải là IP hợp lệ hoặc hostname resolvable.
+- `ping.interval` phải lớn hơn `ping.timeout`.
+- `ping.count` tối thiểu 1, có giới hạn trần cấu hình được (chống lạm dụng băng thông ICMP).
+
+### 11.5 ICMP transport
+
+- Mặc định dùng **unprivileged ICMP** (Linux `SOCK_DGRAM` + `net.ipv4.ping_group_range`), không cần `CAP_NET_RAW`, phù hợp nguyên tắc container non-root ở mục 20.
+- Nếu `privileged: true` hoặc kernel không hỗ trợ unprivileged datagram ICMP, dùng raw socket — bắt buộc `CAP_NET_RAW`; phải fail rõ ràng lúc khởi động (không âm thầm fallback) và log/metric cảnh báo, không panic toàn process.
+- Hỗ trợ cả IPv4 và IPv6 tuỳ theo target.
+
+### 11.6 Probe semantics và tính toán RTT
+
+Mỗi probe cycle gửi `count` gói ICMP echo liên tiếp tới target trong một lần chạy job, sau đó tính:
+
+| Field | Ý nghĩa |
+| --- | --- |
+| `best` | RTT nhỏ nhất trong cycle |
+| `worst` | RTT lớn nhất trong cycle |
+| `mean` | RTT trung bình các gói nhận được |
+| `sum` | Tổng RTT các gói nhận được |
+| `sd` | Squared deviation |
+| `usd` | Standard deviation không hiệu chỉnh (chia n) |
+| `csd` | Standard deviation có hiệu chỉnh Bessel (chia n-1) |
+| `range` | `worst - best` |
+| `lossPercent` | `(count - received) / count * 100` |
+| `status` | `1` nếu có ít nhất một gói nhận được, ngược lại `0` |
+
+Gói không nhận được trong `timeout` tính là mất; không retry trong cùng cycle (retry là cycle kế tiếp theo interval).
+
+### 11.7 Internal sample model và đường đi dữ liệu
+
+Tái dùng đúng `sample.Sample` ở mục 7 — ping KHÔNG có pipeline output riêng:
+
+- Các metric per-device (`ping_status`, `ping_rtt_seconds{type=...}`, `ping_loss_percent`, `ping_rtt_snt_count`, `ping_rtt_snt_fail_count`, `ping_rtt_snt_seconds`) là **business/device data**, được emit thành `sample.Sample` và gửi qua `OutputManager` đang active (Remote Write/Mimir hoặc ClickHouse) ở mục 14 — cùng đường đi với SNMP samples, không tạo output riêng cho ping.
+- `ping_rtt_snt_count`, `ping_rtt_snt_fail_count`, `ping_rtt_snt_seconds` là `MetricCounter` (cộng dồn qua các probe cycle, giữ state trong `PingState`/collector process; reset về 0 khi collector restart — theo đúng chuẩn Prometheus counter reset, downstream phải xử lý bằng `rate()`/`increase()`).
+- `ping_status`, `ping_rtt_seconds{type=...}`, `ping_loss_percent` là `MetricGauge`, đại diện cho probe cycle gần nhất.
+- `ping_up` (exporter/subsystem còn sống) và `ping_targets` (số target đang được ping active theo snapshot hiện tại) là **self-metrics**, chỉ expose ở `/metrics` nội bộ collector (mục 17), KHÔNG đẩy qua Output — cùng nguyên tắc với các `snmpcollector_*` self-metrics khác.
+- Tên metric business dùng `{ping.metricPrefix}` + tên gốc network_exporter (mặc định prefix rỗng nên `ping_status`, `ping_rtt_seconds`, ... giữ nguyên y hệt network_exporter để tái dùng dashboard/alert có sẵn). Self-metrics nội bộ của riêng ping scheduler (queue depth, skipped, worker active — không thuộc bộ metric gốc network_exporter) vẫn dùng cố định prefix `snmpcollector_ping_*`, không áp dụng `metricPrefix` cấu hình được.
+- Label bắt buộc: toàn bộ external label của device (mục 8.2) + `target` (địa chỉ IP/host thực tế được ping). Áp dụng validate reserved label như mục 7.
+
+Metric bắt buộc (self, tại `/metrics`, không qua Output):
+
+- `snmpcollector_ping_up` — 1 nếu ping subsystem đang chạy khỏe mạnh.
+- `snmpcollector_ping_targets` — số device có `ping.enabled=true` trong snapshot hiện tại.
+- `snmpcollector_ping_scheduler_queue_depth`
+- `snmpcollector_ping_scheduler_poll_skipped_total{reason}`
+- `snmpcollector_ping_worker_active`
+
+### 11.8 Mở rộng Preflight API (mục 17.1/17.2)
+
+Preflight test dùng chung layout với SNMP preflight, không tạo hệ thống bảo mật riêng:
+
+- Field `pingReachable` được thêm vào `checks` trong response `GET /api/v1/preflight/tests/{testID}` (ví dụ JSON ở mục 17.1) khi mode `connectivity` hoặc `profile` — chạy song song với SNMP connectivity test, không cộng dồn vào timeout SNMP.
+- Vì ICMP probe nhanh hơn nhiều so với SNMP WALK, bổ sung một endpoint **đồng bộ** riêng thay vì async job:
+
+```http
+POST /api/v1/preflight/ping
+Content-Type: application/json
+
+{
+  "target": "10.10.10.1",
+  "count": 5,
+  "timeout": "3s"
+}
+```
+
+```http
+HTTP/1.1 200 OK
+
+{
+  "target": "10.10.10.1",
+  "status": "up",
+  "sent": 5,
+  "received": 5,
+  "lossPercent": 0,
+  "rttSeconds": {
+    "best": 0.0012,
+    "worst": 0.0031,
+    "mean": 0.0018,
+    "sd": 0.0000004,
+    "usd": 0.0002,
+    "csd": 0.00022,
+    "range": 0.0019
+  }
+}
+```
+
+- Áp dụng toàn bộ chính sách bảo mật ở mục 17.2 cho endpoint này: authentication/authorization, target CIDR allowlist/denylist, DNS rebinding defense, rate limit theo principal, audit log, request size limit.
+- Không tạo `PingState`, không add vào ping scheduler production, không đẩy sample ra Output — hoàn toàn read-only giống nguyên tắc preflight ở mục 17.1.
+- Metric: `snmpcollector_preflight_ping_total{status}`, `snmpcollector_preflight_ping_duration_seconds{status}`.
+
+### 11.9 Reliability và observability
+
+- Lỗi/mất gói ICMP không được crash scheduler hoặc chiếm worker vô hạn; probe có context timeout cứng.
+- Backoff khi ping liên tục fail dùng cấu hình riêng (không dùng chung backoff với SNMP ở mục 10) để tránh liên đới hai failure domain.
+- Log structured JSON bổ sung field `ping_target`, `ping_sent`, `ping_received`, `ping_loss_percent` — IP/target không phải secret nên có thể log, khác community string/password (mục 19).
+- Ping subsystem lỗi (vd không mở được socket do thiếu quyền) không được làm gián đoạn SNMP polling và ngược lại.
+
+## 12. MIB catalog và compiler
+
+### 12.1 Nguyên tắc
 
 - Dùng lại `generator/` hiện có làm mib-compiler; không tạo thư mục `mib-catalog/` song song.
 - `generator/mibs/` là file catalog, không phải runtime database/service.
@@ -430,7 +617,7 @@ packages:
       - CISCO-CATALYST-9000-MIB.my
 ```
 
-### 11.2 Compiler behavior
+### 12.2 Compiler behavior
 
 Dùng lại binary `generator` hiện có (build từ `generator/main.go`, lệnh `generate` đã tồn tại), không tạo binary `mib-compiler` mới:
 
@@ -453,7 +640,7 @@ Compiler phải:
 - Ghi version/source revision/MIB list/checksum liên quan vào `generator/mibs/manifest.yaml`.
 - Không publish `snmp.yml` mới nếu validation/test thất bại.
 
-### 11.3 Hot add MIB/profile
+### 12.3 Hot add MIB/profile
 
 ```text
 Commit MIB + module mới trong generator.yml
@@ -469,7 +656,7 @@ Collector không restart. Job đang chạy dùng profile cũ; poll tiếp theo d
 
 Nếu cần thử nhanh numeric OID khi chưa có MIB, cho phép `generator.yml` khai báo metric thủ công, nhưng bắt buộc cung cấp name/type/index metadata.
 
-## 12. SecretStore và Vault
+## 13. SecretStore và Vault
 
 Interface:
 
@@ -510,7 +697,7 @@ Vault requirements:
 - Redact type phải implement `String()`/`GoString()` không lộ giá trị.
 - Không serialize resolved secret trở lại config snapshot/status.
 
-## 13. Output abstraction (đúng một active)
+## 14. Output abstraction (đúng một active)
 
 ```go
 type Output interface {
@@ -537,7 +724,7 @@ Pipeline phải copy hoặc freeze batch trước khi gửi cho output, vì outp
 
 Không cho phép nhiều output cùng active. Khi đổi `output.type` (Mimir ↔ ClickHouse): khởi tạo output mới và kiểm tra `Ready()`, `Flush()` + `Close()` output cũ theo deadline, rồi mới swap `OutputManager.active` — polling worker không bị block trong lúc chuyển đổi.
 
-## 14. Remote Write output cho Mimir
+## 15. Remote Write output cho Mimir
 
 Yêu cầu:
 
@@ -559,7 +746,7 @@ Metric:
 - `snmpcollector_output_dropped_total{output,reason}`
 - `snmpcollector_output_last_success_timestamp_seconds{output}`
 
-## 15. ClickHouse output
+## 16. ClickHouse output
 
 Batch insert, không insert từng sample.
 
@@ -592,7 +779,7 @@ Yêu cầu:
 - Dùng UTC trong storage; presentation timezone xử lý ở query/dashboard.
 - At-least-once nghĩa là duplicate có thể xuất hiện; giữ `poll_id` để nhận diện.
 
-## 16. Admin HTTP server
+## 17. Admin HTTP server
 
 Endpoint mặc định:
 
@@ -616,7 +803,7 @@ Semantics:
 - Không có endpoint trigger polling mặc định.
 - Compatibility `/snmp` nếu giữ lại phải opt-in và giới hạn rõ tài nguyên.
 
-### 16.1 Preflight/Test API trước khi add device
+### 17.1 Preflight/Test API trước khi add device
 
 Phải có API read-only để người vận hành hoặc UI kiểm tra thiết bị trước khi commit device vào GitOps. Đây là luồng kiểm thử tạm thời, không phải polling production và không được tự động thêm device vào scheduler.
 
@@ -735,7 +922,7 @@ Quy tắc bắt buộc:
 - Trả error code có cấu trúc, ví dụ `CONFIG_INVALID`, `TARGET_DENIED`, `SECRET_RESOLUTION_FAILED`, `SNMP_TIMEOUT`, `SNMP_AUTH_FAILED`, `PROFILE_INCOMPATIBLE`.
 - Không trả raw Vault error, token, community, auth password, priv password hoặc Authorization header.
 
-### 16.2 Bảo mật Preflight API
+### 17.2 Bảo mật Preflight API
 
 API này có khả năng gửi UDP/TCP tới target tùy chọn nên có rủi ro bị dùng làm network scanner hoặc SSRF. Production bắt buộc có:
 
@@ -755,7 +942,7 @@ Metric:
 - `snmpcollector_preflight_duration_seconds{mode,status}`
 - `snmpcollector_preflight_rejected_total{reason}`
 
-### 16.3 Quan hệ với GitOps/UI
+### 17.3 Quan hệ với GitOps/UI
 
 Preflight API chỉ xác nhận khả năng thu thập tại thời điểm test. Sau khi thành công, UI hoặc operator tạo device manifest/PR riêng:
 
@@ -770,7 +957,7 @@ Preflight succeeded
 
 Không thêm endpoint `POST /devices` trực tiếp vào scheduler trong phiên bản đầu vì sẽ tạo hai source of truth giữa API state và Git.
 
-## 17. Reliability và backpressure
+## 18. Reliability và backpressure
 
 Hệ thống không dùng WAL. Chấp nhận mất sample khi downstream unavailable hoặc khi collector restart với dữ liệu còn trong queue; đổi lại tránh được chi phí vận hành và độ phức tạp của durable storage. Phải định nghĩa rõ khi downstream unavailable:
 
@@ -787,7 +974,7 @@ Failure isolation:
 - Một profile lỗi khi reload không phá last-known-good snapshot.
 - Vault lỗi không được làm lộ secret cache hoặc panic toàn process.
 
-## 18. Observability
+## 19. Observability
 
 Log structured JSON, có các field:
 
@@ -805,7 +992,7 @@ Không log:
 
 Metric nên tránh cardinality quá cao. Metric per-device có thể opt-in; mặc định ưu tiên aggregate theo profile/site/status. Cung cấp diagnostic log hoặc bounded status API cho lỗi device cụ thể.
 
-## 19. Security
+## 20. Security
 
 - SNMP v1/v2c được đánh dấu insecure; tài liệu khuyến nghị SNMPv3 authPriv.
 - Hỗ trợ SHA family/AES theo khả năng `gosnmp` và upstream config.
@@ -817,7 +1004,7 @@ Metric nên tránh cardinality quá cao. Metric per-device có thể opt-in; m�
 - Validate address để giảm SSRF/misconfiguration nếu sau này có API/UI.
 - Giữ `LICENSE`/`NOTICE` theo Apache-2.0 của upstream và ghi nhận modifications.
 
-## 20. Test strategy
+## 21. Test strategy
 
 ### Unit tests
 
@@ -836,6 +1023,11 @@ Metric nên tránh cardinality quá cao. Metric per-device có thể opt-in; m�
 - CIDR allowlist/denylist, DNS rebinding defense và rate limiting.
 - Sample preview truncation/redaction.
 - Preflight cancellation và result TTL cleanup.
+- Tính toán RTT stats (best/worst/mean/sum/sd/usd/csd/range) với dữ liệu giả lập mất gói một phần.
+- `ping_rtt_snt_count`/`ping_rtt_snt_fail_count`/`ping_rtt_snt_seconds` cộng dồn đúng qua nhiều probe cycle (counter semantics).
+- Ping scheduler không overlap cùng device, độc lập backoff với SNMP scheduler.
+- Fallback unprivileged → raw socket (và ngược lại khi cấu hình `privileged: true`) fail rõ ràng, không panic.
+- `metricPrefix` áp dụng đúng cho toàn bộ metric ping business, không ảnh hưởng self-metrics `snmpcollector_ping_*`.
 
 ### Integration tests
 
@@ -854,6 +1046,9 @@ Metric nên tránh cardinality quá cao. Metric per-device có thể opt-in; m�
 - Preflight sai credential trả `SNMP_AUTH_FAILED` và không lộ secret.
 - Preflight target ngoài allowlist bị từ chối trước khi gửi network packet.
 - Preflight profile mới trả compatibility summary trước khi device được add.
+- Ping độc lập với SNMP: tắt SNMP polling (device timeout/lỗi auth) vẫn thấy `ping_status=1` nếu ICMP còn sống, và ngược lại.
+- Ping sample được gửi qua đúng Output đang active (remote_write hoặc clickhouse), cùng pipeline với SNMP sample.
+- Preflight `POST /api/v1/preflight/ping` trả kết quả đồng bộ, áp dụng CIDR allowlist/denylist và rate limit giống preflight SNMP.
 
 ### Load tests
 
@@ -863,7 +1058,7 @@ Metric nên tránh cardinality quá cao. Metric per-device có thể opt-in; m�
 - Không goroutine leak qua nhiều lần config reload.
 - Không tăng số scheduled entries theo số tick; phải xấp xỉ số device.
 
-## 21. Acceptance criteria
+## 22. Acceptance criteria
 
 Phiên bản đầu chỉ được coi là hoàn thành khi:
 
@@ -888,8 +1083,13 @@ Phiên bản đầu chỉ được coi là hoàn thành khi:
 - [ ] Kết quả preflight được redact, bounded và tự hết hạn.
 - [ ] Không secret nào xuất hiện trong log và status test fixtures.
 - [ ] Có benchmark/load test và tài liệu sizing worker.
+- [ ] Ping (ICMP) polling chạy theo lịch riêng, độc lập interval/backoff với SNMP, không cần restart để add/remove target.
+- [ ] Metric ping (`ping_status`, `ping_rtt_seconds{type}`, `ping_loss_percent`, `ping_rtt_snt_count`, `ping_rtt_snt_fail_count`, `ping_rtt_snt_seconds`) được gửi qua Output đang active với tên đúng `metricPrefix` cấu hình.
+- [ ] `ping_up`, `ping_targets` (đã prefix `snmpcollector_`) expose tại `/metrics`, không đẩy qua Output.
+- [ ] `POST /api/v1/preflight/ping` hoạt động đồng bộ và áp dụng đầy đủ chính sách bảo mật preflight (allowlist, rate limit, audit log).
+- [ ] Lỗi ping subsystem (thiếu quyền socket, target không resolve) không làm gián đoạn SNMP polling và ngược lại.
 
-## 22. Kế hoạch triển khai theo phase
+## 23. Kế hoạch triển khai theo phase
 
 ### Phase 0 — Upstream baseline
 
@@ -907,7 +1107,7 @@ Phiên bản đầu chỉ được coi là hoàn thành khi:
 
 ### Phase 1.5 — SecretStore interface + dev backend
 
-- Định nghĩa interface `SecretStore` (mục 12).
+- Định nghĩa interface `SecretStore` (mục 13).
 - Backend development: environment variable / file — chưa cần Vault.
 - Redaction test cho secret-bearing type (`String()`/`GoString()` không lộ giá trị).
 
@@ -917,6 +1117,14 @@ Phiên bản đầu chỉ được coi là hoàn thành khi:
 - Implement min-heap scheduler, bounded worker pool, timeout và no-overlap.
 - Scheduler resolve credential qua `SecretStore` (dev backend từ Phase 1.5) trước khi gọi `Poller.Poll()`.
 - Thêm self-metrics và graceful shutdown.
+
+### Phase 2.5 — Ping (ICMP) subsystem
+
+- Implement `pinger/`: ICMP prober (unprivileged mặc định, fallback raw có `CAP_NET_RAW`), tính RTT stats (best/worst/mean/sum/sd/usd/csd/range) và loss%.
+- Implement `PingScheduler` riêng (min-heap, worker pool, no-overlap theo device) tách khỏi scheduler SNMP ở Phase 2, dùng chung `inventory/`.
+- Emit `sample.Sample` cho các metric ping business; vì `OutputManager` thật chưa tồn tại tới Phase 6, dùng sink nội bộ/test double để verify — giống cách SNMP samples được test độc lập trước khi có Output.
+- Self-metrics `snmpcollector_ping_up`, `snmpcollector_ping_targets` và các metric queue/worker nội bộ expose tại `/metrics`.
+- Test đơn vị cho stats calculator và scheduler independence với SNMP (mục 21).
 
 ### Phase 3 — Hot reload/GitOps
 
@@ -931,6 +1139,7 @@ Phiên bản đầu chỉ được coi là hoàn thành khi:
 - Implement `validate`, `connectivity` và `profile` modes.
 - Thêm authentication hook, authorization, target allowlist, rate limit, cancellation và audit log.
 - Chứng minh preflight không mutate scheduler, GitOps state hoặc output đang active.
+- Thêm field `pingReachable` vào check response và endpoint đồng bộ `POST /api/v1/preflight/ping` (mục 11.8), tái dùng cùng chính sách bảo mật allowlist/rate limit/audit log.
 
 ### Phase 4 — Profile/MIB pipeline
 
@@ -951,6 +1160,7 @@ Phiên bản đầu chỉ được coi là hoàn thành khi:
 - ClickHouse batching.
 - Hot-swap output khi `output.type` đổi (flush + close cũ, readiness-check rồi start mới).
 - Retry/backoff và metrics.
+- Nối sink test double của `pinger/` (Phase 2.5) vào `OutputManager` thật; xác nhận ping sample và SNMP sample cùng đi qua một Output đang active mà không cần pipeline riêng.
 
 ### Phase 7 — Reliability/backpressure hardening
 
@@ -965,7 +1175,7 @@ Phiên bản đầu chỉ được coi là hoàn thành khi:
 - Upgrade/sync upstream process.
 - Deployment examples, dashboards và runbook.
 
-## 23. Coding-agent operating instructions
+## 24. Coding-agent operating instructions
 
 Khi dùng tài liệu này làm prompt cho coding agent:
 
@@ -991,7 +1201,7 @@ go test ./...
 go test -race ./scheduler/... ./config/... ./output/...
 ```
 
-## 24. Prompt khởi đầu đề xuất cho coding agent
+## 25. Prompt khởi đầu đề xuất cho coding agent
 
 ```text
 Read SNMP_COLLECTOR_IMPLEMENTATION_SPEC.md in full and treat it as the source

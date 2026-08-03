@@ -40,6 +40,7 @@ import (
 	"github.com/prometheus/snmp_exporter/inventory"
 	"github.com/prometheus/snmp_exporter/output"
 	"github.com/prometheus/snmp_exporter/output/remotewrite"
+	"github.com/prometheus/snmp_exporter/pinger"
 	"github.com/prometheus/snmp_exporter/scheduler"
 )
 
@@ -65,6 +66,23 @@ var (
 	shutdownTimeout            = kingpin.Flag("shutdown-timeout", "Maximum time to stop polling and flush the active output.").Default("30s").Duration()
 	toolkitFlags               = webflag.AddFlags(kingpin.CommandLine, ":9116")
 
+	// Ping (ICMP) is a job kind independent of SNMP polling (mục 11): its own
+	// schedule, timeout, and backoff, running alongside pollScheduler.
+	pingEnabled           = kingpin.Flag("ping.enabled", "Default value for devices whose inventory entry omits ping.enabled. The ping scheduler always runs; this only controls which devices it probes by default.").Default("true").Bool()
+	pingWorkers           = kingpin.Flag("ping.workers", "Number of active ping workers.").Default("50").Int()
+	pingQueueSize         = kingpin.Flag("ping.queue-size", "Maximum number of device pings waiting for a worker.").Default("200").Int()
+	pingDeliveryQueueSize = kingpin.Flag("ping.delivery-queue-size", "Maximum number of completed ping batches waiting for output delivery.").Default("200").Int()
+	pingDefaultInterval   = kingpin.Flag("ping.default-interval", "Default ping interval for inventory entries that omit ping.interval.").Default("15s").Duration()
+	pingDefaultTimeout    = kingpin.Flag("ping.default-timeout", "Default per-packet ping timeout for inventory entries that omit ping.timeout.").Default("3s").Duration()
+	pingDefaultCount      = kingpin.Flag("ping.default-count", "Default number of ICMP echo requests sent per probe cycle.").Default("5").Int()
+	pingMaxCount          = kingpin.Flag("ping.max-count", "Maximum ICMP echo requests allowed in one probe cycle.").Default("20").Int()
+	pingPayloadSize       = kingpin.Flag("ping.payload-size", "ICMP echo request payload size in bytes.").Default("56").Int()
+	pingPrivileged        = kingpin.Flag("ping.privileged", "Use raw ICMP sockets (requires CAP_NET_RAW) instead of unprivileged datagram sockets.").Default("false").Bool()
+	pingJitter            = kingpin.Flag("ping.jitter", "Maximum startup and retry jitter for active ping polling.").Default("5s").Duration()
+	pingQueueRetry        = kingpin.Flag("ping.queue-retry", "Delay before rescheduling a ping when the worker queue is full.").Default("1s").Duration()
+	pingMaxBackoff        = kingpin.Flag("ping.max-backoff", "Maximum ping backoff after repeated failures.").Default("5m").Duration()
+	pingMetricPrefix      = kingpin.Flag("ping.metric-prefix", "Prefix prepended to network_exporter-compatible ping_* metric names. Empty keeps the upstream names (ping_status, ping_rtt_seconds, ...).").Default("").String()
+
 	snmpCollectionDuration = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{
 			Namespace: namespace,
@@ -87,11 +105,21 @@ type runtimeScheduler interface {
 	Stop(context.Context) error
 }
 
+// pingRuntimeScheduler is the pinger.Scheduler subset collectorRuntime needs.
+// Unlike runtimeScheduler it reconciles from inventory alone: ping is a job
+// kind independent of SNMP profiles (mục 11).
+type pingRuntimeScheduler interface {
+	Reconcile(context.Context, *inventory.Snapshot) error
+	Stop(context.Context) error
+}
+
 type collectorRuntime struct {
 	scheduler     runtimeScheduler
+	pingScheduler pingRuntimeScheduler
 	output        *output.Manager
 	outputMetrics output.Metrics
 	logger        *slog.Logger
+	snapshot      *runtimeSnapshot
 }
 
 type readinessChecker interface {
@@ -121,6 +149,7 @@ func loadRuntimeSnapshot(
 	outputPath string,
 	defaultInterval time.Duration,
 	defaultTimeout time.Duration,
+	pingDefaults inventory.PingDefaults,
 ) (*runtimeSnapshot, error) {
 	if len(inventoryPaths) == 0 {
 		return nil, fmt.Errorf("--inventory.file is required")
@@ -140,7 +169,7 @@ func loadRuntimeSnapshot(
 		return nil, fmt.Errorf("SNMP configuration is missing auths")
 	}
 
-	devices, err := inventory.NewLoader(defaultInterval, defaultTimeout).Load(inventoryPaths, profiles)
+	devices, err := inventory.NewLoader(defaultInterval, defaultTimeout).WithPingDefaults(pingDefaults).Load(inventoryPaths, profiles)
 	if err != nil {
 		return nil, fmt.Errorf("load device inventory: %w", err)
 	}
@@ -214,12 +243,62 @@ func startCollector(
 		return nil, fmt.Errorf("apply device inventory: %w", err)
 	}
 
+	pingScheduler, err := pinger.New(pingSchedulerConfig(), pinger.NewICMPProber(*pingPrivileged), outputManager, logger, pinger.NewMetrics(registerer))
+	if err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = pollScheduler.Stop(cleanupCtx)
+		_ = outputManager.Close(cleanupCtx)
+		return nil, fmt.Errorf("create ping scheduler: %w", err)
+	}
+	if err := pingScheduler.Start(ctx); err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = pollScheduler.Stop(cleanupCtx)
+		_ = outputManager.Close(cleanupCtx)
+		return nil, fmt.Errorf("start ping scheduler: %w", err)
+	}
+	if err := pingScheduler.Reconcile(ctx, snapshot.inventory); err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = pingScheduler.Stop(cleanupCtx)
+		_ = pollScheduler.Stop(cleanupCtx)
+		_ = outputManager.Close(cleanupCtx)
+		return nil, fmt.Errorf("apply device inventory to ping scheduler: %w", err)
+	}
+
 	return &collectorRuntime{
 		scheduler:     pollScheduler,
+		pingScheduler: pingScheduler,
 		output:        outputManager,
 		outputMetrics: outputMetrics,
 		logger:        logger,
+		snapshot:      snapshot,
 	}, nil
+}
+
+func pingDefaultsFromFlags() inventory.PingDefaults {
+	return inventory.PingDefaults{
+		Enabled:  *pingEnabled,
+		Interval: *pingDefaultInterval,
+		Timeout:  *pingDefaultTimeout,
+		Count:    *pingDefaultCount,
+		MaxCount: *pingMaxCount,
+	}
+}
+
+func pingSchedulerConfig() pinger.Config {
+	return pinger.Config{
+		Workers:           *pingWorkers,
+		QueueSize:         *pingQueueSize,
+		DeliveryQueueSize: *pingDeliveryQueueSize,
+		Jitter:            *pingJitter,
+		QueueRetry:        *pingQueueRetry,
+		MaxBackoff:        *pingMaxBackoff,
+		MaxCount:          *pingMaxCount,
+		PayloadSize:       *pingPayloadSize,
+		MetricPrefix:      *pingMetricPrefix,
+	}
 }
 
 func closeOutputAfterStartupFailure(manager *output.Manager) error {
@@ -240,12 +319,20 @@ func (runtime *collectorRuntime) Reload(ctx context.Context, snapshot *runtimeSn
 	if err != nil {
 		return err
 	}
+	previous := runtime.snapshot
 	cleanupErr, activationErr := runtime.output.SwapWith(ctx, nextOutput, func() error {
-		return runtime.scheduler.Reconcile(ctx, snapshot.inventory, snapshot.profiles)
+		if err := runtime.scheduler.Reconcile(ctx, snapshot.inventory, snapshot.profiles); err != nil {
+			return runtime.rollbackSchedulers(previous, err)
+		}
+		if err := runtime.pingScheduler.Reconcile(ctx, snapshot.inventory); err != nil {
+			return runtime.rollbackSchedulers(previous, err)
+		}
+		return nil
 	})
 	if activationErr != nil {
 		return fmt.Errorf("activate reloaded configuration: %w", activationErr)
 	}
+	runtime.snapshot = snapshot
 	if cleanupErr != nil {
 		runtime.logger.Warn("Reload applied but the previous output did not close cleanly", "err", cleanupErr)
 	}
@@ -253,12 +340,36 @@ func (runtime *collectorRuntime) Reload(ctx context.Context, snapshot *runtimeSn
 	return nil
 }
 
+// rollbackSchedulers compensates for a reconcile that may have been applied
+// just before its caller's context expired or before the peer scheduler
+// rejected the same snapshot. Runtime snapshots are immutable, so replaying
+// the previous one restores the last-known-good scheduling state.
+func (runtime *collectorRuntime) rollbackSchedulers(previous *runtimeSnapshot, activationErr error) error {
+	if previous == nil {
+		return activationErr
+	}
+	rollbackCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rollbackErr := errors.Join(
+		runtime.scheduler.Reconcile(rollbackCtx, previous.inventory, previous.profiles),
+		runtime.pingScheduler.Reconcile(rollbackCtx, previous.inventory),
+	)
+	if rollbackErr != nil {
+		return errors.Join(activationErr, fmt.Errorf("restore previous scheduler snapshot: %w", rollbackErr))
+	}
+	return activationErr
+}
+
 // Close first stops all producers, then flushes and closes the active output
 // so no poll result can arrive after the final flush.
 func (runtime *collectorRuntime) Close(ctx context.Context) error {
-	stopErr := runtime.scheduler.Stop(ctx)
+	stopResults := make(chan error, 2)
+	go func() { stopResults <- runtime.scheduler.Stop(ctx) }()
+	go func() { stopResults <- runtime.pingScheduler.Stop(ctx) }()
+	stopErr := <-stopResults
+	pingStopErr := <-stopResults
 	outputErr := runtime.output.Close(ctx)
-	return errors.Join(stopErr, outputErr)
+	return errors.Join(stopErr, pingStopErr, outputErr)
 }
 
 func initializeModuleMetrics(profiles *config.Config) {
@@ -316,7 +427,21 @@ func newHTTPHandler(telemetryPath string, ready readinessChecker) http.Handler {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("Ready\n"))
 	})
+	mux.Handle("/api/v1/preflight/ping", pinger.NewTestHandler(pinger.NewICMPProber(*pingPrivileged), pingTestHandlerConfig()))
 	return mux
+}
+
+// pingTestHandlerConfig bounds the on-demand preflight ping endpoint
+// (mục 11.8/17.2): defaults mirror the production ping scheduler, capped
+// well below what one HTTP request should be able to hold open.
+func pingTestHandlerConfig() pinger.TestHandlerConfig {
+	return pinger.TestHandlerConfig{
+		DefaultCount:   *pingDefaultCount,
+		DefaultTimeout: *pingDefaultTimeout,
+		MaxCount:       20,
+		MaxTimeout:     10 * time.Second,
+		PayloadSize:    *pingPayloadSize,
+	}
 }
 
 func main() {
@@ -339,6 +464,7 @@ func main() {
 		*outputFile,
 		*schedulerDefaultInterval,
 		*schedulerDefaultTimeout,
+		pingDefaultsFromFlags(),
 	)
 	if err != nil {
 		logger.Error("Error parsing collector configuration", "err", err)
@@ -384,6 +510,7 @@ func main() {
 			*outputFile,
 			*schedulerDefaultInterval,
 			*schedulerDefaultTimeout,
+			pingDefaultsFromFlags(),
 		)
 		if err != nil {
 			return err

@@ -42,3 +42,6 @@ mibs/
 
 # Local output/runtime config with machine-specific endpoints.
 outputs.yml
+
+# Local AI assistant configuration.
+.claude/

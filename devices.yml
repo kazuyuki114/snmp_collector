@@ -14,3 +14,23 @@ devices:
       site: dc01
       vendor: unknown
       role: core
+    # Ping (ICMP) is a job kind independent of SNMP polling: its own
+    # schedule, timeout, and packet count, controlled separately from
+    # --scheduler.* via --ping.*. This whole block is optional; omitting it
+    # falls back to --ping.enabled/--ping.default-interval/etc, and the
+    # target defaults to this device's address host.
+    # ping:
+    #   enabled: true
+    #   target: 127.0.0.1
+    #   interval: 15s
+    #   timeout: 3s
+    #   count: 5
+
+  # Ping-only device: omit both profile and auth (must be both-or-neither)
+  # to skip SNMP entirely. It is still scheduled by the ping subsystem using
+  # --ping.* defaults, targeting the host in "address".
+  # - id: iot-sensor-01
+  #   address: udp://10.10.10.50
+  #   labels:
+  #     site: dc01
+  #     role: sensor

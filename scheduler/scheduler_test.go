@@ -293,6 +293,50 @@ func TestSchedulerPreventsOverlapAndReconcilesDelete(t *testing.T) {
 	stopScheduler(t, scheduler)
 }
 
+func TestSchedulerSkipsPingOnlyDeviceWithoutProfile(t *testing.T) {
+	fake := newFakeClock(time.Date(2026, 7, 21, 0, 0, 0, 0, time.UTC))
+	poller := newControlledPoller()
+	sink := &channelSink{batches: make(chan []sample.Sample, 10)}
+	scheduler := newTestScheduler(t, fake, poller, sink, Metrics{})
+	startScheduler(t, scheduler)
+
+	if err := scheduler.Reconcile(context.Background(), loadInventoryWithPingOnlyDevice(t), testProfiles()); err != nil {
+		t.Fatalf("Reconcile() returned unexpected error for an inventory containing a ping-only device: %v", err)
+	}
+	waitForCall(t, poller.started, "switch-01")
+
+	select {
+	case deviceID := <-poller.started:
+		t.Fatalf("SNMP poll started for ping-only device %q", deviceID)
+	case <-time.After(100 * time.Millisecond):
+	}
+	stopScheduler(t, scheduler)
+}
+
+func loadInventoryWithPingOnlyDevice(t *testing.T) *inventory.Snapshot {
+	t.Helper()
+	lines := []string{
+		"devices:",
+		"  - id: switch-01",
+		"    address: udp://192.0.2.1:161",
+		"    profile: if_mib",
+		"    auth: public_v2",
+		"    interval: 10s",
+		"    timeout: 1s",
+		"  - id: iot-sensor-01",
+		"    address: udp://192.0.2.50",
+	}
+	path := filepath.Join(t.TempDir(), "devices.yml")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatalf("write inventory fixture: %v", err)
+	}
+	loaded, err := inventory.NewLoader(10*time.Second, time.Second).Load([]string{path}, testProfiles())
+	if err != nil {
+		t.Fatalf("load inventory fixture: %v", err)
+	}
+	return loaded
+}
+
 func TestSchedulerAppliesExponentialBackoff(t *testing.T) {
 	fake := newFakeClock(time.Date(2026, 7, 21, 0, 0, 0, 0, time.UTC))
 	poller := &scriptedPoller{

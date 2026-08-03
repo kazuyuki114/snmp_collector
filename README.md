@@ -112,6 +112,57 @@ validates all files, prepares the replacement output, reconciles the scheduler,
 and then activates the new output. Validation, output startup, or scheduler
 reconciliation failures leave the previous runtime active.
 
+## Ping (ICMP) monitoring
+
+The collector actively pings every device that has ping enabled, on its own
+schedule independent of SNMP polling (see `ping.*` flags and the per-device
+`ping:` block in `devices.yml`). By default it uses **unprivileged** ICMP
+sockets (`--ping.privileged=false`), which requires the Linux kernel to allow
+the collector's group to open them via `net.ipv4.ping_group_range`.
+Each cycle is bounded by `--ping.max-count` (default `20`), and all echo
+requests in a cycle share one timeout window so packet loss does not hold a
+worker for `count × timeout`.
+
+### Scoping ping permission to the collector's group only
+
+`net.ipv4.ping_group_range` takes a GID range `<low> <high>`. Setting
+`low == high == <the collector's group GID>` restricts unprivileged ICMP to
+that one group instead of opening it to every process on the host.
+
+```sh
+# 1. Create a dedicated system user/group for the collector (if not already present)
+sudo groupadd --system snmp-collector
+sudo useradd --system --gid snmp-collector --no-create-home --shell /usr/sbin/nologin snmp-collector
+
+# 2. Look up the GID that was just created
+getent group snmp-collector
+# e.g. snmp-collector:x:998:
+
+# 3. Allow only that GID to open unprivileged ICMP sockets
+sudo sysctl -w net.ipv4.ping_group_range="998 998"
+
+# 4. Persist the setting across reboots
+echo 'net.ipv4.ping_group_range = 998 998' | sudo tee /etc/sysctl.d/99-snmp-collector-ping.conf
+sudo sysctl --system
+
+# 5. Run the snmp_collector service as that user/group
+#    (systemd unit: User=snmp-collector, Group=snmp-collector)
+```
+
+After this, only processes running with the `snmp-collector` group can open
+unprivileged ICMP sockets — every other user or service on the host still
+gets `permission denied`, exactly as before. No collector flag changes:
+`--ping.privileged` stays `false`; only the OS-level scope of who may use
+unprivileged ICMP is narrowed.
+
+`net.ipv4.ping_group_range` is namespaced per network namespace on modern
+kernels. In Docker, pass it explicitly with `--sysctl
+net.ipv4.ping_group_range="998 998"` (Docker blocks sysctl changes from
+inside a container otherwise); in Kubernetes, set it under the Pod's
+`securityContext.sysctls` (the cluster must allow that sysctl). If the
+container runs the collector as its only process, scoping to `0
+2147483647` inside that already-isolated network namespace is equally safe.
+
 ## Container
 
 The image expects `devices.yml` and `outputs.yml` to be mounted at runtime;
