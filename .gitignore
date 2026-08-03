@@ -35,7 +35,7 @@ auth.yml
 
 generator/generator
 generator/snmp.yml
-
+default_profiles
 # Local binaries and MIB trees (at any directory depth).
 bin/
 mibs/

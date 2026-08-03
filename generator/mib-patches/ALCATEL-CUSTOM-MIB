@@ -1,0 +1,204 @@
+ALCATEL-CUSTOM-MIB DEFINITIONS ::= BEGIN
+
+-- Minimal, hand-written subset of the Alcatel-Lucent Enterprise
+-- ALCATEL-ENT1-HEALTH-MIB / ALCATEL-ENT1-CHASSIS-MIB tree, covering only the
+-- OIDs snmp_collector polls. No public mirror of the real MIBs was found, so
+-- this stub was written directly from the verified OIDs in Datadog's
+-- community SNMP profile (default_profiles/alcatel-lucent-ent.yaml).
+-- Not an official Alcatel-Lucent Enterprise MIB.
+
+IMPORTS
+    MODULE-IDENTITY, OBJECT-TYPE, enterprises,
+    Integer32, Gauge32
+        FROM SNMPv2-SMI;
+
+alcatelCustomMIB MODULE-IDENTITY
+    LAST-UPDATED "202607310000Z"
+    ORGANIZATION "N/A"
+    CONTACT-INFO "N/A"
+    DESCRIPTION  "Minimal stub MIB for snmp_collector."
+    ::= { enterprises 6486 999 }
+
+aleEnterprise    OBJECT IDENTIFIER ::= { enterprises 6486 801 }
+healthModule     OBJECT IDENTIFIER ::= { aleEnterprise 1 2 1 16 1 1 1 }
+chasEntPhysical  OBJECT IDENTIFIER ::= { aleEnterprise 1 1 1 1 1 }
+chasEntPhysFan   OBJECT IDENTIFIER ::= { aleEnterprise 1 1 1 3 1 1 }
+chasBpsPowerSupply OBJECT IDENTIFIER ::= { aleEnterprise 1 1 1 3 1 1 14 }
+
+-- healthModuleTable (CPU / memory usage per slot)
+
+healthModuleTable OBJECT-TYPE
+    SYNTAX      SEQUENCE OF HealthModuleEntry
+    MAX-ACCESS  not-accessible
+    STATUS      current
+    DESCRIPTION "Per-slot CPU/memory usage table."
+    ::= { healthModule 1 }
+
+healthModuleEntry OBJECT-TYPE
+    SYNTAX      HealthModuleEntry
+    MAX-ACCESS  not-accessible
+    STATUS      current
+    DESCRIPTION "Row in healthModuleTable."
+    INDEX       { healthModuleSlot }
+    ::= { healthModuleTable 1 }
+
+HealthModuleEntry ::= SEQUENCE {
+    healthModuleSlot        Integer32,
+    healthModuleMemUsage    Gauge32,
+    healthModuleCpuUsage    Gauge32,
+    healthModuleChassisId   Integer32
+}
+
+healthModuleSlot OBJECT-TYPE
+    SYNTAX      Integer32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Slot number."
+    ::= { healthModuleEntry 1 }
+
+healthModuleMemUsage OBJECT-TYPE
+    SYNTAX      Gauge32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Memory usage (percentage)."
+    ::= { healthModuleEntry 8 }
+
+healthModuleCpuUsage OBJECT-TYPE
+    SYNTAX      Gauge32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "CPU usage (percentage)."
+    ::= { healthModuleEntry 11 }
+
+healthModuleChassisId OBJECT-TYPE
+    SYNTAX      Integer32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Chassis identifier."
+    ::= { healthModuleEntry 14 }
+
+-- chasEntTemperatureTable
+
+chasEntTemperatureTable OBJECT-TYPE
+    SYNTAX      SEQUENCE OF ChasEntTemperatureEntry
+    MAX-ACCESS  not-accessible
+    STATUS      current
+    DESCRIPTION "Chassis temperature sensor table."
+    ::= { chasEntPhysical 2 }
+
+chasEntTemperatureEntry OBJECT-TYPE
+    SYNTAX      ChasEntTemperatureEntry
+    MAX-ACCESS  not-accessible
+    STATUS      current
+    DESCRIPTION "Row in chasEntTemperatureTable."
+    INDEX       { chasEntTempIndex }
+    ::= { chasEntTemperatureTable 1 }
+
+ChasEntTemperatureEntry ::= SEQUENCE {
+    chasEntTempIndex   Integer32,
+    chasEntTempCurrent Integer32,
+    chasEntTempStatus  Integer32
+}
+
+chasEntTempIndex OBJECT-TYPE
+    SYNTAX      Integer32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Physical entity index (synthetic placeholder; the real table is indexed by physical entity, not exposed as its own column in the upstream MIB)."
+    ::= { chasEntTemperatureEntry 99 }
+
+chasEntTempCurrent OBJECT-TYPE
+    SYNTAX      Integer32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Current temperature (Celsius)."
+    ::= { chasEntTemperatureEntry 1 }
+
+chasEntTempStatus OBJECT-TYPE
+    SYNTAX      Integer32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Temperature status (1=unknown, 2=not present, 3=under threshold, 4=over first threshold, 5=over danger threshold)."
+    ::= { chasEntTemperatureEntry 4 }
+
+-- alaChasEntPhysFanTable
+
+alaChasEntPhysFanTable OBJECT-TYPE
+    SYNTAX      SEQUENCE OF AlaChasEntPhysFanEntry
+    MAX-ACCESS  not-accessible
+    STATUS      current
+    DESCRIPTION "Chassis fan table."
+    ::= { chasEntPhysFan 11 }
+
+alaChasEntPhysFanEntry OBJECT-TYPE
+    SYNTAX      AlaChasEntPhysFanEntry
+    MAX-ACCESS  not-accessible
+    STATUS      current
+    DESCRIPTION "Row in alaChasEntPhysFanTable."
+    INDEX       { alaChasEntPhysFanIndex }
+    ::= { alaChasEntPhysFanTable 1 }
+
+AlaChasEntPhysFanEntry ::= SEQUENCE {
+    alaChasEntPhysFanIndex  Integer32,
+    alaChasEntPhysFanStatus Integer32,
+    alaChasEntPhysFanSpeed  Gauge32
+}
+
+alaChasEntPhysFanIndex OBJECT-TYPE
+    SYNTAX      Integer32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Fan physical entity index."
+    ::= { alaChasEntPhysFanEntry 1 }
+
+alaChasEntPhysFanStatus OBJECT-TYPE
+    SYNTAX      Integer32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Fan status (0=no status, 1=not running, 2=running)."
+    ::= { alaChasEntPhysFanEntry 2 }
+
+alaChasEntPhysFanSpeed OBJECT-TYPE
+    SYNTAX      Gauge32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Fan speed."
+    ::= { alaChasEntPhysFanEntry 4 }
+
+-- alaChasBpsPowerSupplyTable
+
+alaChasBpsPowerSupplyTable OBJECT-TYPE
+    SYNTAX      SEQUENCE OF AlaChasBpsPowerSupplyEntry
+    MAX-ACCESS  not-accessible
+    STATUS      current
+    DESCRIPTION "Backup power supply table."
+    ::= { chasBpsPowerSupply 4 }
+
+alaChasBpsPowerSupplyEntry OBJECT-TYPE
+    SYNTAX      AlaChasBpsPowerSupplyEntry
+    MAX-ACCESS  not-accessible
+    STATUS      current
+    DESCRIPTION "Row in alaChasBpsPowerSupplyTable."
+    INDEX       { alaChasBpsPowerSupplyIndex }
+    ::= { alaChasBpsPowerSupplyTable 1 }
+
+AlaChasBpsPowerSupplyEntry ::= SEQUENCE {
+    alaChasBpsPowerSupplyIndex      Integer32,
+    alaChasBpsPowerSupplyOperStatus Integer32
+}
+
+alaChasBpsPowerSupplyIndex OBJECT-TYPE
+    SYNTAX      Integer32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Power supply index."
+    ::= { alaChasBpsPowerSupplyEntry 1 }
+
+alaChasBpsPowerSupplyOperStatus OBJECT-TYPE
+    SYNTAX      Integer32
+    MAX-ACCESS  read-only
+    STATUS      current
+    DESCRIPTION "Power supply operational status (1=up, 2=down, 3=unknown)."
+    ::= { alaChasBpsPowerSupplyEntry 10 }
+
+END
