@@ -85,6 +85,11 @@ EAP_URL     := http://static.tp-link.com/EAP_Private_Mibs_$(EAP_VERSION).zip
 JUNIPER_VERSION := 24.4R1.10
 JUNIPER_URL := https://www.juniper.net/documentation/software/junos/junos244/juniper-mibs-$(JUNIPER_VERSION).zip
 
+# Additional vendor MIBs mirrored by the LibreNMS project (community mirror,
+# no official vendor download portal). See generator.yml for which module
+# uses which file.
+LIBRENMS_MIB_URL := https://raw.githubusercontent.com/librenms/librenms/master/mibs
+
 .DEFAULT: all
 
 .PHONY: all
@@ -111,7 +116,8 @@ clean:
 		$(MIBDIR)/readydataos \
 		$(MIBDIR)/.eltex-mes \
 		$(MIBDIR)/.juniper \
-		$(MIBDIR)/.yamaha-rt
+		$(MIBDIR)/.yamaha-rt \
+		$(MIBDIR)/.librenms-vendor-mibs
 
 generator: *.go
 	go build
@@ -189,7 +195,93 @@ mibs: \
   $(MIBDIR)/.eltex-mes \
   $(MIBDIR)/.juniper \
   $(MIBDIR)/.dell-network \
-	$(MIBDIR)/.yamaha-rt
+	$(MIBDIR)/.yamaha-rt \
+  $(MIBDIR)/.librenms-vendor-mibs \
+  $(MIBDIR)/ALCATEL-CUSTOM-MIB
+
+# Vendor MIBs mirrored from librenms/librenms, used by the modules added for
+# Fortinet, F5, NetApp, VMware, Huawei, Citrix, Aruba, Brocade, Extreme,
+# SonicWALL, Eaton, Tripp Lite, Ruckus, Zyxel, Isilon, Data Domain and A10.
+$(MIBDIR)/.librenms-vendor-mibs:
+	@echo ">> Downloading additional vendor MIBs from librenms/librenms"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/FORTINET-CORE-MIB "$(LIBRENMS_MIB_URL)/fortinet/FORTINET-CORE-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/FORTINET-FORTIGATE-MIB "$(LIBRENMS_MIB_URL)/fortinet/FORTINET-FORTIGATE-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/FORTINET-FORTISWITCH-MIB "$(LIBRENMS_MIB_URL)/fortinet/FORTINET-FORTISWITCH-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/F5-COMMON-SMI-MIB "$(LIBRENMS_MIB_URL)/f5/F5-COMMON-SMI-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/F5-BIGIP-COMMON-MIB "$(LIBRENMS_MIB_URL)/f5/F5-BIGIP-COMMON-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/F5-BIGIP-SYSTEM-MIB "$(LIBRENMS_MIB_URL)/f5/F5-BIGIP-SYSTEM-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/F5-BIGIP-LOCAL-MIB "$(LIBRENMS_MIB_URL)/f5/F5-BIGIP-LOCAL-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/NETAPP-MIB "$(LIBRENMS_MIB_URL)/netapp/NETAPP-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/VMWARE-ROOT-MIB "$(LIBRENMS_MIB_URL)/vmware/VMWARE-ROOT-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/VMWARE-TC-MIB "$(LIBRENMS_MIB_URL)/vmware/VMWARE-TC-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/VMWARE-PRODUCTS-MIB "$(LIBRENMS_MIB_URL)/vmware/VMWARE-PRODUCTS-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/VMWARE-SYSTEM-MIB "$(LIBRENMS_MIB_URL)/vmware/VMWARE-SYSTEM-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/VMWARE-RESOURCES-MIB "$(LIBRENMS_MIB_URL)/vmware/VMWARE-RESOURCES-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/VMWARE-ENV-MIB "$(LIBRENMS_MIB_URL)/vmware/VMWARE-ENV-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/HUAWEI-MIB "$(LIBRENMS_MIB_URL)/huawei/HUAWEI-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/HUAWEI-TC-MIB "$(LIBRENMS_MIB_URL)/huawei/HUAWEI-TC-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/HUAWEI-ENTITY-EXTENT-MIB "$(LIBRENMS_MIB_URL)/huawei/HUAWEI-ENTITY-EXTENT-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/HUAWEI-DEVICE-MIB "$(LIBRENMS_MIB_URL)/huawei/HUAWEI-DEVICE-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/NS-ROOT-MIB "$(LIBRENMS_MIB_URL)/citrix/NS-ROOT-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ARUBA-TC "$(LIBRENMS_MIB_URL)/arubaos/ARUBA-TC"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ARUBA-MIB "$(LIBRENMS_MIB_URL)/arubaos/ARUBA-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/WLSX-SYSTEMEXT-MIB "$(LIBRENMS_MIB_URL)/arubaos/WLSX-SYSTEMEXT-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/SW-MIB "$(LIBRENMS_MIB_URL)/brocade/SW-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/FA-EXT-MIB "$(LIBRENMS_MIB_URL)/brocade/FA-EXT-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/FIBRE-CHANNEL-FE-MIB "$(LIBRENMS_MIB_URL)/brocade/FIBRE-CHANNEL-FE-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/Brocade-REG-MIB "$(LIBRENMS_MIB_URL)/brocade/Brocade-REG-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/Brocade-TC "$(LIBRENMS_MIB_URL)/brocade/Brocade-TC"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/FCMGMT-MIB "$(LIBRENMS_MIB_URL)/FCMGMT-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/EXTREME-BASE-MIB "$(LIBRENMS_MIB_URL)/extreme/EXTREME-BASE-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/EXTREME-SYSTEM-MIB "$(LIBRENMS_MIB_URL)/extreme/EXTREME-SYSTEM-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/SNWL-COMMON-MIB "$(LIBRENMS_MIB_URL)/sonicwall/SNWL-COMMON-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/SONICWALL-SMI "$(LIBRENMS_MIB_URL)/sonicwall/SONICWALL-SMI"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/SONICWALL-FIREWALL-IP-STATISTICS-MIB "$(LIBRENMS_MIB_URL)/sonicwall/SONICWALL-FIREWALL-IP-STATISTICS-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/EATON-OIDS "$(LIBRENMS_MIB_URL)/eaton/EATON-OIDS"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/EATON-EPDU-MIB "$(LIBRENMS_MIB_URL)/eaton/EATON-EPDU-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/TRIPPLITE "$(LIBRENMS_MIB_URL)/poweralert/TRIPPLITE"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/TRIPPLITE-PRODUCTS "$(LIBRENMS_MIB_URL)/poweralert/TRIPPLITE-PRODUCTS"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/TRIPPLITE-MIB "$(LIBRENMS_MIB_URL)/poweralert/TRIPPLITE-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/RUCKUS-ROOT-MIB "$(LIBRENMS_MIB_URL)/ruckus/RUCKUS-ROOT-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/RUCKUS-TC-MIB "$(LIBRENMS_MIB_URL)/ruckus/RUCKUS-TC-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/RUCKUS-SYSTEM-MIB "$(LIBRENMS_MIB_URL)/ruckus/RUCKUS-SYSTEM-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ZYXEL-ES-SMI "$(LIBRENMS_MIB_URL)/zyxel/ZYXEL-ES-SMI"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ZYXEL-ES-COMMON "$(LIBRENMS_MIB_URL)/zyxel/ZYXEL-ES-COMMON"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ISILON-MIB "$(LIBRENMS_MIB_URL)/emc/ISILON-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/DATA-DOMAIN-MIB "$(LIBRENMS_MIB_URL)/datadomain/DATA-DOMAIN-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/A10-COMMON-MIB "$(LIBRENMS_MIB_URL)/a10/A10-COMMON-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/A10-AX-MIB "$(LIBRENMS_MIB_URL)/a10/A10-AX-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/PEPLINK-DEVICE-MIB "$(LIBRENMS_MIB_URL)/peplink/DEVICE"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/PEPLINK-WAN-MIB "$(LIBRENMS_MIB_URL)/peplink/WAN"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/MCAFEE-MWG-MIB "$(LIBRENMS_MIB_URL)/mcafee/MCAFEE-MWG-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/MCAFEE-SMI "$(LIBRENMS_MIB_URL)/mcafee/MCAFEE-SMI"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/PULSESECURE-PSG-MIB "$(LIBRENMS_MIB_URL)/pulse/PULSESECURE-PSG-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/OG-SMI-MIB "$(LIBRENMS_MIB_URL)/opengear/OG-SMI-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/OG-STATUSv2-MIB "$(LIBRENMS_MIB_URL)/opengear/OG-STATUSv2-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/NIMBLE-MIB "$(LIBRENMS_MIB_URL)/nimble/NIMBLE-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/CPQRACK-MIB "$(LIBRENMS_MIB_URL)/hp/CPQRACK-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/IMM-MIB "$(LIBRENMS_MIB_URL)/ibm/IMM-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/EXAGRID-MIB "$(LIBRENMS_MIB_URL)/exagrid/EXAGRID-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/TRUENAS-MIB "$(LIBRENMS_MIB_URL)/ixsystems/TRUENAS-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ARUBAWIRED-FAN-MIB "$(LIBRENMS_MIB_URL)/arubaos-cx/ARUBAWIRED-FAN-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ARUBAWIRED-FANTRAY-MIB "$(LIBRENMS_MIB_URL)/arubaos-cx/ARUBAWIRED-FANTRAY-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ARUBAWIRED-POWERSUPPLY-MIB "$(LIBRENMS_MIB_URL)/arubaos-cx/ARUBAWIRED-POWERSUPPLY-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ARUBAWIRED-TEMPSENSOR-MIB "$(LIBRENMS_MIB_URL)/arubaos-cx/ARUBAWIRED-TEMPSENSOR-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ARUBAWIRED-CHASSIS-MIB "$(LIBRENMS_MIB_URL)/arubaos-cx/ARUBAWIRED-CHASSIS-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ARUBAWIRED-NETWORKING-OID "$(LIBRENMS_MIB_URL)/arubaos-cx/ARUBAWIRED-NETWORKING-OID"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/ARUBAWIRED-SYSTEMINFO-MIB "$(LIBRENMS_MIB_URL)/arubaos-cx/ARUBAWIRED-SYSTEMINFO-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/PHION-MIB "$(LIBRENMS_MIB_URL)/barracuda/PHION-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/BARRACUDA-REF "$(LIBRENMS_MIB_URL)/barracuda/BARRACUDA-REF"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/RBT-MIB "$(LIBRENMS_MIB_URL)/riverbed/RBT-MIB"
+	@curl $(CURL_OPTS) -o $(MIBDIR)/STEELHEAD-MIB "$(LIBRENMS_MIB_URL)/riverbed/STEELHEAD-MIB"
+	@touch $(MIBDIR)/.librenms-vendor-mibs
+
+# Hand-written minimal stub covering the Alcatel-Lucent Enterprise OIDs
+# snmp_collector polls (no public MIB mirror was found). Source of truth is
+# tracked at generator/mib-patches/ALCATEL-CUSTOM-MIB since $(MIBDIR) is not
+# committed to git.
+$(MIBDIR)/ALCATEL-CUSTOM-MIB: mib-patches/ALCATEL-CUSTOM-MIB
+	@cp mib-patches/ALCATEL-CUSTOM-MIB $(MIBDIR)/ALCATEL-CUSTOM-MIB
 
 $(MIBDIR)/apc-powernet-mib:
 	@echo ">> Downloading apc-powernet-mib"

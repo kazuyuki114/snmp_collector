@@ -2025,3 +2025,823 @@ modules:
         scale: 0.1
       upsBatteryVoltage:
         scale: 0.1
+
+# Fortinet FortiGate
+#
+# https://github.com/librenms/librenms/tree/master/mibs/fortinet
+  fortinet_fortigate:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - FORTINET-FORTIGATE-MIB::fgSystemInfo
+      - FORTINET-FORTIGATE-MIB::fgProcessors
+      - FORTINET-FORTIGATE-MIB::fgHwSensors
+      - FORTINET-FORTIGATE-MIB::fgVdNumber
+      - FORTINET-FORTIGATE-MIB::fgVdMaxVdoms
+      - FORTINET-FORTIGATE-MIB::fgVdTable
+      - FORTINET-FORTIGATE-MIB::fgIntfTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+      - source_indexes: [fgVdEntIndex]
+        lookup: fgVdEntName
+    overrides:
+      <<: *if_mib_overrides
+      fgVdEntName:
+        ignore: true
+
+# Fortinet FortiSwitch
+  fortinet_fortiswitch:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - FORTINET-FORTISWITCH-MIB::fsSysSerial
+      - FORTINET-FORTISWITCH-MIB::fsSysVersion
+      - FORTINET-FORTISWITCH-MIB::fsSysCpuUsage
+      - FORTINET-FORTISWITCH-MIB::fsSysMemUsage
+      - FORTINET-FORTISWITCH-MIB::fsSysMemCapacity
+      - FORTINET-FORTISWITCH-MIB::fsSysDiskUsage
+      - FORTINET-FORTISWITCH-MIB::fsSysDiskCapacity
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+    overrides:
+      <<: *if_mib_overrides
+
+# F5 BIG-IP
+#
+# https://github.com/librenms/librenms/tree/master/mibs/f5
+  f5_bigip:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - F5-BIGIP-SYSTEM-MIB::sysStatMemoryTotal
+      - F5-BIGIP-SYSTEM-MIB::sysStatMemoryUsed
+      - F5-BIGIP-SYSTEM-MIB::sysMultiHostCpuTable
+      - F5-BIGIP-LOCAL-MIB::ltmVirtualServStatTable
+      - F5-BIGIP-LOCAL-MIB::ltmNodeAddrTable
+      - F5-BIGIP-LOCAL-MIB::ltmPoolTable
+      - F5-BIGIP-LOCAL-MIB::ltmPoolMemberTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+      - source_indexes: [ltmVirtualServStatName]
+        lookup: ltmVirtualServStatName
+        drop_source_indexes: false
+      - source_indexes: [ltmPoolMemberPoolName, ltmPoolMemberNodeName]
+        lookup: ltmPoolMemberPoolName
+        drop_source_indexes: false
+    overrides:
+      <<: *if_mib_overrides
+
+# NetApp ONTAP / Data ONTAP 7-Mode
+#
+# https://github.com/librenms/librenms/tree/master/mibs/netapp
+  netapp:
+    walk:
+      - *system_walk
+      - NETAPP-MIB::cpuBusyTimePerCent
+      - NETAPP-MIB::miscCacheAge
+      - NETAPP-MIB::cfInterconnectStatus
+      - NETAPP-MIB::dfTable
+      - NETAPP-MIB::snapmirrorStatusTable
+      - NETAPP-MIB::snapvaultStatusTable
+    lookups:
+      - *system_or_lookup
+      - source_indexes: [dfIndex]
+        lookup: dfFileSys
+    overrides:
+      dfFileSys:
+        ignore: true
+
+# VMware ESXi (via the ESXi SNMP agent)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/vmware
+  vmware_esx:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - "HOST-RESOURCES-MIB::hrStorage"
+      - "HOST-RESOURCES-MIB::hrDevice"
+      - VMWARE-RESOURCES-MIB::vmwHostBusAdapterTable
+      - VMWARE-ENV-MIB::vmwEnvTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+      - source_indexes: [hrStorageIndex]
+        lookup: "HOST-RESOURCES-MIB::hrStorageDescr"
+      - source_indexes: [hrDeviceIndex]
+        lookup: "HOST-RESOURCES-MIB::hrDeviceDescr"
+      - source_indexes: [vmwHbaDeviceName]
+        lookup: vmwHbaDeviceName
+        drop_source_indexes: false
+    overrides:
+      <<: *if_mib_overrides
+      hrStorageDescr:
+        ignore: true
+      hrDeviceDescr:
+        ignore: true
+
+# Huawei routers, switches and access controllers (VRP)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/huawei
+  huawei:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - HUAWEI-ENTITY-EXTENT-MIB::hwEntityStateTable
+      - HUAWEI-ENTITY-EXTENT-MIB::hwFanStatusTable
+      - HUAWEI-ENTITY-EXTENT-MIB::hwSystemPowerTable
+      - HUAWEI-DEVICE-MIB::hwCpuDevTable
+      - HUAWEI-DEVICE-MIB::hwMemoryDevTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+      - source_indexes: [hwEntityStateIndex]
+        lookup: huawei.hwEntityBoardName
+    overrides:
+      <<: *if_mib_overrides
+      huawei.hwEntityBoardName:
+        ignore: true
+
+# Peplink Balance / MAX routers (SD-WAN)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/peplink
+  peplink:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - DEVICE::deviceModel
+      - DEVICE::deviceSerialNumber
+      - DEVICE::deviceFirmwareVersion
+      - DEVICE::deviceCpuLoad
+      - DEVICE::deviceTotalMemory
+      - DEVICE::deviceMemoryUsage
+      - DEVICE::devicePSUTable
+      - DEVICE::deviceFanTable
+      - DEVICE::devicePowerSourceTable
+      - DEVICE::deviceTemperatureCelsius
+      - WAN::wanTable
+      - WAN::wanDataUsageTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+      - source_indexes: [wanId]
+        lookup: wanName
+        drop_source_indexes: false
+    overrides:
+      <<: *if_mib_overrides
+      wanName:
+        ignore: true
+
+# WatchGuard Firebox firewalls (no vendor-specific MIB objects are exposed;
+# relies entirely on generic HOST-RESOURCES-MIB/IF-MIB, same as watchguard.yaml
+# in Datadog's default_profiles).
+  watchguard:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - "HOST-RESOURCES-MIB::hrStorage"
+      - "HOST-RESOURCES-MIB::hrDevice"
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+      - source_indexes: [hrStorageIndex]
+        lookup: "HOST-RESOURCES-MIB::hrStorageDescr"
+      - source_indexes: [hrDeviceIndex]
+        lookup: "HOST-RESOURCES-MIB::hrDeviceDescr"
+    overrides:
+      <<: *if_mib_overrides
+      hrStorageDescr:
+        ignore: true
+      hrDeviceDescr:
+        ignore: true
+
+# NVIDIA/Mellanox SwitchX (relies entirely on generic HOST-RESOURCES-MIB/IF-MIB,
+# same as nvidia-mellanox-switchx.yaml in Datadog's default_profiles).
+  mellanox_switchx:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - "HOST-RESOURCES-MIB::hrStorage"
+      - "HOST-RESOURCES-MIB::hrDevice"
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+      - source_indexes: [hrStorageIndex]
+        lookup: "HOST-RESOURCES-MIB::hrStorageDescr"
+      - source_indexes: [hrDeviceIndex]
+        lookup: "HOST-RESOURCES-MIB::hrDeviceDescr"
+    overrides:
+      <<: *if_mib_overrides
+      hrStorageDescr:
+        ignore: true
+      hrDeviceDescr:
+        ignore: true
+
+# Riverbed SteelHead WAN optimization appliances
+#
+# https://github.com/librenms/librenms/tree/master/mibs/riverbed
+  riverbed_steelhead:
+    walk:
+      - *system_walk
+      - "HOST-RESOURCES-MIB::hrStorage"
+      - STEELHEAD-MIB::cpuUtil1
+      - STEELHEAD-MIB::optimizedConnections
+      - STEELHEAD-MIB::passthroughConnections
+      - STEELHEAD-MIB::halfOpenedConnections
+      - STEELHEAD-MIB::halfClosedConnections
+      - STEELHEAD-MIB::establishedConnections
+      - STEELHEAD-MIB::activeConnections
+      - STEELHEAD-MIB::totalConnections
+    lookups:
+      - *system_or_lookup
+      - source_indexes: [hrStorageIndex]
+        lookup: "HOST-RESOURCES-MIB::hrStorageDescr"
+    overrides:
+      hrStorageDescr:
+        ignore: true
+
+# Barracuda CloudGen Firewall
+#
+# https://github.com/librenms/librenms/tree/master/mibs/barracuda
+  barracuda_cloudgen:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - PHION-MIB::phionRelease
+      - PHION-MIB::hwSensorsEntry
+      - PHION-MIB::fwStatsEntry
+      - PHION-MIB::vpnTunnelsEntry
+      - PHION-MIB::diskSpaceEntry
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+      - source_indexes: [vpnName]
+        lookup: vpnName
+        drop_source_indexes: false
+      - source_indexes: [partitionName]
+        lookup: partitionName
+        drop_source_indexes: false
+    overrides:
+      <<: *if_mib_overrides
+
+# McAfee (Skyhigh/Trellix) Secure Web Gateway
+#
+# https://github.com/librenms/librenms/tree/master/mibs/mcafee
+  mcafee_web_gateway:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - MCAFEE-MWG-MIB::stCPULoad
+      - MCAFEE-MWG-MIB::stMemConsumed
+      - MCAFEE-MWG-MIB::stMalwareDetected
+      - MCAFEE-MWG-MIB::stConnectionsLegitimate
+      - MCAFEE-MWG-MIB::stConnectionsBlocked
+      - MCAFEE-MWG-MIB::stBlockedByAntiMalware
+      - MCAFEE-MWG-MIB::stBlockedByURLFilter
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+    overrides:
+      <<: *if_mib_overrides
+
+# Juniper/Pulse Secure Connect Secure (SSL VPN)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/pulse
+  juniper_pulse_secure:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - PULSESECURE-PSG-MIB::logFullPercent
+      - PULSESECURE-PSG-MIB::signedInWebUsers
+      - PULSESECURE-PSG-MIB::signedInMailUsers
+      - PULSESECURE-PSG-MIB::iveCpuUtil
+      - PULSESECURE-PSG-MIB::iveMemoryUtil
+      - PULSESECURE-PSG-MIB::iveConcurrentUsers
+      - PULSESECURE-PSG-MIB::clusterConcurrentUsers
+      - PULSESECURE-PSG-MIB::iveTotalHits
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+    overrides:
+      <<: *if_mib_overrides
+
+# Opengear console/infrastructure managers (out-of-band access)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/opengear
+  opengear:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - OG-STATUSv2-MIB::ogFirmwareVersion
+      - OG-STATUSv2-MIB::ogSerialNumber
+      - OG-STATUSv2-MIB::ogSerialPortTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+      - source_indexes: [ogSerialPortIndex]
+        lookup: ogSerialPortLabel
+        drop_source_indexes: false
+    overrides:
+      <<: *if_mib_overrides
+
+# HPE Nimble Storage
+#
+# https://github.com/librenms/librenms/tree/master/mibs/nimble
+  hpe_nimble:
+    walk:
+      - *system_walk
+      - NIMBLE-MIB::volNumberOfVolumes
+      - NIMBLE-MIB::volTable
+    lookups:
+      - *system_or_lookup
+      - source_indexes: [volIndex]
+        lookup: volName
+        drop_source_indexes: false
+    overrides:
+      volName:
+        ignore: true
+
+# HPE BladeSystem c-Class enclosure (Onboard Administrator)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/hp
+  hpe_bladesystem_enclosure:
+    walk:
+      - *system_walk
+      - CPQRACK-MIB::cpqRackCommonEnclosureTable
+      - CPQRACK-MIB::cpqRackCommonEnclosureTempTable
+      - CPQRACK-MIB::cpqRackCommonEnclosureFanTable
+      - CPQRACK-MIB::cpqRackPowerEnclosureTable
+    lookups:
+      - *system_or_lookup
+
+# HPE MSA storage array (Fibre Channel management MIB, shared with Brocade FC)
+  hpe_msa:
+    walk:
+      - *system_walk
+      - FCMGMT-MIB::connUnitSensorTable
+      - FCMGMT-MIB::connUnitPortTable
+    lookups:
+      - *system_or_lookup
+      - source_indexes: [connUnitSensorIndex]
+        lookup: connUnitSensorName
+        drop_source_indexes: false
+    overrides:
+      connUnitSensorName:
+        ignore: true
+
+# IBM/Lenovo servers (IMM/IMM2 Integrated Management Module)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/ibm
+  ibm_lenovo_server:
+    walk:
+      - *system_walk
+      - IMM-MIB::tempTable
+      - IMM-MIB::voltTable
+    lookups:
+      - *system_or_lookup
+      - source_indexes: [tempIndex]
+        lookup: tempDescr
+        drop_source_indexes: false
+      - source_indexes: [voltIndex]
+        lookup: voltDescr
+        drop_source_indexes: false
+    overrides:
+      tempDescr:
+        ignore: true
+      voltDescr:
+        ignore: true
+
+# ExaGrid backup storage appliances
+#
+# https://github.com/librenms/librenms/tree/master/mibs/exagrid
+  exagrid:
+    walk:
+      - *system_walk
+      - EXAGRID-MIB::egLandingSpaceConfiguredWholeGigabytes
+      - EXAGRID-MIB::egLandingSpaceAvailableWholeGigabytes
+      - EXAGRID-MIB::egRetentionSpaceConfiguredWholeGigabytes
+      - EXAGRID-MIB::egRetentionSpaceAvailableWholeGigabytes
+      - EXAGRID-MIB::egBackupDataAvailableWholeGigabytes
+      - EXAGRID-MIB::egBackupDataSpaceConsumedWholeGigabytes
+      - EXAGRID-MIB::egPendingDeduplicationWholeGigabytes
+      - EXAGRID-MIB::egPendingReplicationWholeGigabytes
+      - EXAGRID-MIB::egServerAlarmState
+    lookups:
+      - *system_or_lookup
+
+# TrueNAS / FreeNAS storage (ZFS)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/ixsystems
+  truenas:
+    walk:
+      - *system_walk
+      - "HOST-RESOURCES-MIB::hrStorage"
+      - TRUENAS-MIB::zpoolTable
+      - TRUENAS-MIB::zvolTable
+    lookups:
+      - *system_or_lookup
+      - source_indexes: [hrStorageIndex]
+        lookup: "HOST-RESOURCES-MIB::hrStorageDescr"
+      - source_indexes: [zpoolIndex]
+        lookup: zpoolName
+        drop_source_indexes: false
+      - source_indexes: [zvolIndex]
+        lookup: zvolDescr
+        drop_source_indexes: false
+    overrides:
+      hrStorageDescr:
+        ignore: true
+      zpoolName:
+        ignore: true
+      zvolDescr:
+        ignore: true
+
+# Aruba (HPE) CX switches (ArubaOS-CX)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/arubaos-cx
+  aruba_cx:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - "HOST-RESOURCES-MIB::hrStorage"
+      - ARUBAWIRED-FAN-MIB::arubaWiredFanTable
+      - ARUBAWIRED-FANTRAY-MIB::arubaWiredFanTrayTable
+      - ARUBAWIRED-POWERSUPPLY-MIB::arubaWiredPowerSupplyTable
+      - ARUBAWIRED-TEMPSENSOR-MIB::arubaWiredTempSensorTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+      - source_indexes: [hrStorageIndex]
+        lookup: "HOST-RESOURCES-MIB::hrStorageDescr"
+    overrides:
+      <<: *if_mib_overrides
+      hrStorageDescr:
+        ignore: true
+
+# Citrix ADC / NetScaler
+#
+# https://github.com/librenms/librenms/tree/master/mibs/citrix
+  citrix_netscaler:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - NS-ROOT-MIB::resCpuUsage
+      - NS-ROOT-MIB::numCPUs
+      - NS-ROOT-MIB::nsCPUTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+    overrides:
+      <<: *if_mib_overrides
+
+# Aruba (HPE) switches, access points and mobility controllers (ArubaOS)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/arubaos
+  aruba:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - WLSX-SYSTEMEXT-MIB::wlsxSysExtSwVersion
+      - WLSX-SYSTEMEXT-MIB::wlsxSysExtSerialNumber
+      - WLSX-SYSTEMEXT-MIB::wlsxSysExtProcessorTable
+      - WLSX-SYSTEMEXT-MIB::wlsxSysExtMemoryTable
+      - WLSX-SYSTEMEXT-MIB::wlsxSysExtFanTable
+      - WLSX-SYSTEMEXT-MIB::wlsxSysExtPowerSupplyTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+    overrides:
+      <<: *if_mib_overrides
+
+# Brocade Fibre Channel (FOS) SAN switches
+#
+# https://github.com/librenms/librenms/tree/master/mibs/brocade
+  brocade_fc:
+    walk:
+      - *system_walk
+      - SW-MIB::swCpuUsage
+      - SW-MIB::swMemUsage
+      - FA-EXT-MIB::swSfpStatTable
+      - FIBRE-CHANNEL-FE-MIB::fcFxPortTable
+      - FIBRE-CHANNEL-FE-MIB::fcFeModuleTable
+    lookups:
+      - *system_or_lookup
+    overrides:
+      swSfpTemperature:
+        type: DisplayString
+      swSfpVoltage:
+        type: DisplayString
+      swSfpCurrent:
+        type: DisplayString
+      swSfpRxPower:
+        type: DisplayString
+      swSfpTxPower:
+        type: DisplayString
+
+# Extreme Networks switches (ExtremeXOS)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/extreme
+  extreme:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - EXTREME-SYSTEM-MIB::extremeCurrentTemperature
+      - EXTREME-SYSTEM-MIB::extremeInputPowerVoltage
+      - EXTREME-SYSTEM-MIB::extremeCpuAggregateUtilization
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+    overrides:
+      <<: *if_mib_overrides
+
+# pfSense (relies on generic HOST-RESOURCES-MIB and UCD-SNMP-MIB, already
+# collected by the hrSystem/hrStorage/hrDevice/ucd_* modules).
+  pfsense:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - "HOST-RESOURCES-MIB::hrStorage"
+      - "HOST-RESOURCES-MIB::hrDevice"
+      - 1.3.6.1.4.1.2021.4  # UCD-SNMP-MIB::memory
+      - 1.3.6.1.4.1.2021.10 # UCD-SNMP-MIB::laTable
+      - 1.3.6.1.4.1.2021.11 # UCD-SNMP-MIB::systemStats
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+      - source_indexes: [hrStorageIndex]
+        lookup: "HOST-RESOURCES-MIB::hrStorageDescr"
+      - source_indexes: [hrDeviceIndex]
+        lookup: "HOST-RESOURCES-MIB::hrDeviceDescr"
+      - source_indexes: [laIndex]
+        lookup: laNames
+        drop_source_indexes: true
+    overrides:
+      <<: *if_mib_overrides
+      hrStorageDescr:
+        ignore: true
+      hrDeviceDescr:
+        ignore: true
+
+# SonicWALL firewalls (TZ/NSA series)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/sonicwall
+  sonicwall:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - SNWL-COMMON-MIB::snwlSysModel
+      - SNWL-COMMON-MIB::snwlSysFirmwareVersion
+      - SNWL-COMMON-MIB::snwlSysSerialNumber
+      - SONICWALL-FIREWALL-IP-STATISTICS-MIB::sonicCurrentCPUUtil
+      - SONICWALL-FIREWALL-IP-STATISTICS-MIB::sonicCurrentRAMUtil
+      - SONICWALL-FIREWALL-IP-STATISTICS-MIB::sonicMaxConnCacheEntries
+      - SONICWALL-FIREWALL-IP-STATISTICS-MIB::sonicCurrentConnCacheEntries
+      - SONICWALL-FIREWALL-IP-STATISTICS-MIB::sonicNatTranslationCount
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+    overrides:
+      <<: *if_mib_overrides
+
+# Tripp Lite UPS (SNMPWEBCARD / PowerAlert)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/poweralert
+  tripplite_ups:
+    walk:
+      - *system_walk
+      - TRIPPLITE-MIB::tlUpsBatteryAge
+      - TRIPPLITE-MIB::tlUpsTemperatureF
+      - TRIPPLITE-MIB::tlUpsAlarmsPresent
+      - TRIPPLITE-MIB::tlUpsAlarmTable
+      - TRIPPLITE-MIB::tlUpsOutletTable
+      - TRIPPLITE-MIB::tlEnvContactTable
+      - TRIPPLITE-MIB::tlEnvTemperatureC
+      - TRIPPLITE-MIB::tlEnvHumidity
+    lookups:
+      - *system_or_lookup
+
+# Tripp Lite PDU
+  tripplite_pdu:
+    walk:
+      - *system_walk
+      - TRIPPLITE-PRODUCTS::tlpDeviceTable
+      - TRIPPLITE-PRODUCTS::tlpDeviceIdentTable
+      - TRIPPLITE-PRODUCTS::tlpPduDeviceTable
+      - TRIPPLITE-PRODUCTS::tlpPduOutputTable
+      - TRIPPLITE-PRODUCTS::tlpPduOutletTable
+      - TRIPPLITE-PRODUCTS::tlpPduBreakerTable
+      - TRIPPLITE-PRODUCTS::tlpAlarmTable
+    lookups:
+      - *system_or_lookup
+
+# Eaton ePDU (Network-M2 card)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/eaton
+  eaton_epdu:
+    walk:
+      - *system_walk
+      - EATON-EPDU-MIB::unitTable
+      - EATON-EPDU-MIB::inputTable
+      - EATON-EPDU-MIB::inputVoltageTable
+      - EATON-EPDU-MIB::inputCurrentTable
+      - EATON-EPDU-MIB::groupTable
+      - EATON-EPDU-MIB::groupVoltageTable
+      - EATON-EPDU-MIB::groupCurrentTable
+      - EATON-EPDU-MIB::outletTable
+      - EATON-EPDU-MIB::outletVoltageTable
+      - EATON-EPDU-MIB::outletCurrentTable
+      - EATON-EPDU-MIB::temperatureTable
+      - EATON-EPDU-MIB::humidityTable
+      - EATON-EPDU-MIB::contactTable
+    lookups:
+      - *system_or_lookup
+
+# Ruckus wireless access points and controllers (SmartZone/ZoneDirector/Unleashed)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/ruckus
+  ruckus:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - RUCKUS-SYSTEM-MIB::ruckusSystemCPUUtil
+      - RUCKUS-SYSTEM-MIB::ruckusSystemMemoryUtil
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+    overrides:
+      <<: *if_mib_overrides
+
+# Zyxel managed switches (ZyNOS/ZLD)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/zyxel
+  zyxel:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - ZYXEL-ES-COMMON::sysProductModel
+      - ZYXEL-ES-COMMON::sysProductSerialNumber
+      - ZYXEL-ES-COMMON::sysSwVersionString
+      - ZYXEL-ES-COMMON::sysMgmtCPUUsage
+      - ZYXEL-ES-COMMON::sysMgmtMemUsage
+      - ZYXEL-ES-COMMON::sysMgmtFlashUsage
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+    overrides:
+      <<: *if_mib_overrides
+
+# Dell EMC Data Domain
+#
+# https://github.com/librenms/librenms/tree/master/mibs/datadomain
+  dell_emc_datadomain:
+    walk:
+      - *system_walk
+      - "HOST-RESOURCES-MIB::hrStorage"
+      - DATA-DOMAIN-MIB::fileSystemVirtualSpace
+      - DATA-DOMAIN-MIB::powerModuleDescription
+      - DATA-DOMAIN-MIB::powerModuleStatus
+      - DATA-DOMAIN-MIB::tempSensorDescription
+      - DATA-DOMAIN-MIB::tempSensorStatus
+      - DATA-DOMAIN-MIB::fanDescription
+      - DATA-DOMAIN-MIB::fanLevel
+      - DATA-DOMAIN-MIB::fanStatus
+      - DATA-DOMAIN-MIB::diskModel
+      - DATA-DOMAIN-MIB::diskCapacity
+      - DATA-DOMAIN-MIB::diskSerialNumber
+    lookups:
+      - *system_or_lookup
+      - source_indexes: [hrStorageIndex]
+        lookup: "HOST-RESOURCES-MIB::hrStorageDescr"
+    overrides:
+      hrStorageDescr:
+        ignore: true
+
+# Dell EMC Isilon / PowerScale
+#
+# https://github.com/librenms/librenms/tree/master/mibs/emc
+  isilon:
+    walk:
+      - *system_walk
+      - ISILON-MIB::chassisSerialNumber
+      - ISILON-MIB::chassisModel
+      - ISILON-MIB::clusterHealth
+      - ISILON-MIB::nodeHealth
+      - ISILON-MIB::ifsTotalBytes
+      - ISILON-MIB::ifsUsedBytes
+      - ISILON-MIB::fanTable
+      - ISILON-MIB::diskTable
+    lookups:
+      - *system_or_lookup
+      - source_indexes: [fanNumber]
+        lookup: fanName
+        drop_source_indexes: false
+    overrides:
+      fanName:
+        ignore: true
+
+# A10 Networks Thunder / AX Series (ADC/load balancer)
+#
+# https://github.com/librenms/librenms/tree/master/mibs/a10
+  a10_thunder:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - A10-AX-MIB::axSysMemoryTotal
+      - A10-AX-MIB::axSysMemoryUsage
+      - A10-AX-MIB::axSysCpuTable
+      - A10-AX-MIB::axSysHwPhySystemTemp
+      - A10-AX-MIB::axSysFanStatusTable
+      - A10-AX-MIB::axPowerSupplyVoltageTable
+      - A10-AX-MIB::axAppGlobalTotalCurrentConnections
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+    overrides:
+      <<: *if_mib_overrides
+
+# Alcatel-Lucent Enterprise OmniSwitch
+#
+# No public MIB mirror was found for ALCATEL-ENT1-*-MIB, so this module uses
+# a small hand-written stub (mibs/ALCATEL-CUSTOM-MIB) covering only the OIDs
+# verified against Datadog's community SNMP profile (default_profiles/alcatel-lucent-ent.yaml).
+  alcatel_lucent:
+    walk:
+      - *system_walk
+      - *if_interfaces_walk
+      - *if_x_table_walk
+      - ALCATEL-CUSTOM-MIB::healthModuleTable
+      - ALCATEL-CUSTOM-MIB::chasEntTemperatureTable
+      - ALCATEL-CUSTOM-MIB::alaChasEntPhysFanTable
+      - ALCATEL-CUSTOM-MIB::alaChasBpsPowerSupplyTable
+    lookups:
+      - *system_or_lookup
+      - *if_alias_lookup
+      - *if_descr_lookup
+      - *if_name_lookup
+    overrides:
+      <<: *if_mib_overrides
