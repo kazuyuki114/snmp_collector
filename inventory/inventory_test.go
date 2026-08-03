@@ -93,6 +93,212 @@ func TestLoaderLoad(t *testing.T) {
 	}
 }
 
+func TestLoaderLoadPingDefaultsAndOverrides(t *testing.T) {
+	directory := t.TempDir()
+	content := strings.Join([]string{
+		"apiVersion: snmpcollector.io/v1alpha1",
+		"kind: DeviceList",
+		"devices:",
+		"  - id: default-ping",
+		"    address: udp://192.0.2.1:161",
+		"    profile: if_mib",
+		"    auth: public_v2",
+		"    interval: 1m",
+		"    timeout: 45s",
+		"  - id: overridden-ping",
+		"    address: udp://192.0.2.2:161",
+		"    profile: if_mib",
+		"    auth: public_v2",
+		"    interval: 1m",
+		"    timeout: 45s",
+		"    ping:",
+		"      target: 198.51.100.9",
+		"      interval: 5s",
+		"      timeout: 1s",
+		"      count: 3",
+		"  - id: ping-disabled",
+		"    address: udp://192.0.2.3:161",
+		"    profile: if_mib",
+		"    auth: public_v2",
+		"    interval: 1m",
+		"    timeout: 45s",
+		"    ping:",
+		"      enabled: false",
+		"",
+	}, "\n")
+	writeFile(t, filepath.Join(directory, "core.yml"), content)
+
+	loader := NewLoader(time.Minute, 45*time.Second).WithPingDefaults(PingDefaults{
+		Enabled:  true,
+		Interval: 15 * time.Second,
+		Timeout:  3 * time.Second,
+		Count:    5,
+	})
+	snapshot, err := loader.Load([]string{filepath.Join(directory, "*.yml")}, testProfiles())
+	if err != nil {
+		t.Fatalf("Load() returned unexpected error: %v", err)
+	}
+
+	defaultPing, ok := snapshot.Device("default-ping")
+	if !ok {
+		t.Fatal("default-ping was not loaded")
+	}
+	want := PingSnapshot{Enabled: true, Target: "192.0.2.1", Interval: 15 * time.Second, Timeout: 3 * time.Second, Count: 5}
+	if defaultPing.Ping != want {
+		t.Fatalf("default-ping.Ping = %#v, want %#v", defaultPing.Ping, want)
+	}
+
+	overridden, ok := snapshot.Device("overridden-ping")
+	if !ok {
+		t.Fatal("overridden-ping was not loaded")
+	}
+	wantOverridden := PingSnapshot{Enabled: true, Target: "198.51.100.9", Interval: 5 * time.Second, Timeout: time.Second, Count: 3}
+	if overridden.Ping != wantOverridden {
+		t.Fatalf("overridden-ping.Ping = %#v, want %#v", overridden.Ping, wantOverridden)
+	}
+
+	disabled, ok := snapshot.Device("ping-disabled")
+	if !ok {
+		t.Fatal("ping-disabled was not loaded")
+	}
+	if disabled.Ping != (PingSnapshot{}) {
+		t.Fatalf("ping-disabled.Ping = %#v, want zero value", disabled.Ping)
+	}
+}
+
+func TestLoaderLoadPingGloballyDisabledByDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.yml")
+	writeFile(t, path, validDeviceYAML(""))
+
+	loader := NewLoader(time.Minute, 45*time.Second)
+	snapshot, err := loader.Load([]string{path}, testProfiles())
+	if err != nil {
+		t.Fatalf("Load() returned unexpected error: %v", err)
+	}
+	device, ok := snapshot.Device("core-switch-01")
+	if !ok {
+		t.Fatal("core-switch-01 was not loaded")
+	}
+	if device.Ping.Enabled {
+		t.Fatalf("device.Ping.Enabled = true, want false when PingDefaults is zero")
+	}
+}
+
+func TestLoaderLoadPingOnlyDeviceWithoutProfile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.yml")
+	content := strings.Join([]string{
+		"apiVersion: snmpcollector.io/v1alpha1",
+		"kind: DeviceList",
+		"devices:",
+		"  - id: iot-sensor-01",
+		"    address: udp://192.0.2.50",
+		"    ping:",
+		"      interval: 5s",
+		"",
+	}, "\n")
+	writeFile(t, path, content)
+
+	loader := NewLoader(time.Minute, 45*time.Second).WithPingDefaults(PingDefaults{
+		Enabled: true, Interval: 15 * time.Second, Timeout: 3 * time.Second, Count: 5,
+	})
+	snapshot, err := loader.Load([]string{path}, testProfiles())
+	if err != nil {
+		t.Fatalf("Load() returned unexpected error for a ping-only device: %v", err)
+	}
+
+	device, ok := snapshot.Device("iot-sensor-01")
+	if !ok {
+		t.Fatal("iot-sensor-01 was not loaded")
+	}
+	if device.Profile != "" || device.Auth != "" {
+		t.Fatalf("device.Profile/Auth = %q/%q, want both empty for a ping-only device", device.Profile, device.Auth)
+	}
+	want := PingSnapshot{Enabled: true, Target: "192.0.2.50", Interval: 5 * time.Second, Timeout: 3 * time.Second, Count: 5}
+	if device.Ping != want {
+		t.Fatalf("iot-sensor-01.Ping = %#v, want %#v", device.Ping, want)
+	}
+}
+
+func TestLoaderValidationRejectsPartialProfileAuth(t *testing.T) {
+	deviceYAML := func(extraLine string) string {
+		return strings.Join([]string{
+			"apiVersion: snmpcollector.io/v1alpha1",
+			"kind: DeviceList",
+			"devices:",
+			"  - id: core-switch-01",
+			"    address: udp://192.0.2.1:161",
+			"    interval: 1m",
+			"    timeout: 45s",
+			extraLine,
+			"",
+		}, "\n")
+	}
+	tests := []struct {
+		name string
+		body string
+	}{
+		{name: "profile without auth", body: deviceYAML("    profile: if_mib")},
+		{name: "auth without profile", body: deviceYAML("    auth: public_v2")},
+	}
+	loader := NewLoader(time.Minute, 45*time.Second)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "devices.yml")
+			writeFile(t, path, tt.body)
+			_, err := loader.Load([]string{path}, testProfiles())
+			if err == nil || !strings.Contains(err.Error(), "must both be set") {
+				t.Fatalf("Load() error = %v, want a profile/auth pairing error", err)
+			}
+		})
+	}
+}
+
+func TestLoaderValidationPing(t *testing.T) {
+	tests := []struct {
+		name         string
+		pingDefaults PingDefaults
+		extra        string
+		wantErr      string
+	}{
+		{
+			name: "ping interval below timeout",
+			pingDefaults: PingDefaults{
+				Enabled: true, Interval: 15 * time.Second, Timeout: 3 * time.Second, Count: 5,
+			},
+			extra:   "    ping:\n      interval: 1s\n      timeout: 5s\n",
+			wantErr: "ping interval",
+		},
+		{
+			name: "device enables ping but default count is unset",
+			pingDefaults: PingDefaults{
+				Enabled: false, Interval: 15 * time.Second, Timeout: 3 * time.Second, Count: 0,
+			},
+			extra:   "    ping:\n      enabled: true\n",
+			wantErr: "ping count must be positive",
+		},
+		{
+			name: "device count exceeds configured maximum",
+			pingDefaults: PingDefaults{
+				Enabled: true, Interval: 15 * time.Second, Timeout: 3 * time.Second, Count: 3, MaxCount: 4,
+			},
+			extra:   "    ping:\n      count: 5\n",
+			wantErr: "exceeds maximum 4",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			loader := NewLoader(time.Minute, 45*time.Second).WithPingDefaults(tt.pingDefaults)
+			path := filepath.Join(t.TempDir(), "devices.yml")
+			writeFile(t, path, validDeviceYAML(tt.extra))
+			_, err := loader.Load([]string{path}, testProfiles())
+			if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("Load() error = %v, want error containing %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestLoaderValidation(t *testing.T) {
 	tests := []struct {
 		name       string

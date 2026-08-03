@@ -34,8 +34,9 @@ import (
 )
 
 const (
-	APIVersion = "snmpcollector.io/v1alpha1"
-	Kind       = "DeviceList"
+	APIVersion          = "snmpcollector.io/v1alpha1"
+	Kind                = "DeviceList"
+	DefaultPingMaxCount = 20
 )
 
 var labelNameRE = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
@@ -55,6 +56,36 @@ type fileDevice struct {
 	Timeout  time.Duration     `yaml:"timeout,omitempty"`
 	Enabled  *bool             `yaml:"enabled,omitempty"`
 	Labels   map[string]string `yaml:"labels,omitempty"`
+	Ping     *filePing         `yaml:"ping,omitempty"`
+}
+
+type filePing struct {
+	Enabled  *bool         `yaml:"enabled,omitempty"`
+	Target   string        `yaml:"target,omitempty"`
+	Interval time.Duration `yaml:"interval,omitempty"`
+	Timeout  time.Duration `yaml:"timeout,omitempty"`
+	Count    int           `yaml:"count,omitempty"`
+}
+
+// PingDefaults supplies collector-wide ping settings applied to devices that
+// omit the corresponding field in their own `ping:` block.
+type PingDefaults struct {
+	Enabled  bool
+	Interval time.Duration
+	Timeout  time.Duration
+	Count    int
+	MaxCount int
+}
+
+// PingSnapshot is the immutable ICMP probe configuration for one device. It
+// is independent of the SNMP DeviceSnapshot fields it is attached to: Target,
+// Interval, and Timeout may differ from the SNMP polling values.
+type PingSnapshot struct {
+	Enabled  bool
+	Target   string
+	Interval time.Duration
+	Timeout  time.Duration
+	Count    int
 }
 
 // DeviceSnapshot is the immutable configuration used for one scheduled poll.
@@ -67,6 +98,7 @@ type DeviceSnapshot struct {
 	Timeout  time.Duration
 	Enabled  bool
 	Labels   map[string]string
+	Ping     PingSnapshot
 }
 
 func (d DeviceSnapshot) clone() DeviceSnapshot {
@@ -123,12 +155,21 @@ func (s *Snapshot) Devices() map[string]DeviceSnapshot {
 type Loader struct {
 	DefaultInterval time.Duration
 	DefaultTimeout  time.Duration
+	PingDefaults    PingDefaults
 }
 
 // NewLoader constructs an inventory loader. Defaults must be positive and are
 // applied only when a device omits the corresponding value.
 func NewLoader(defaultInterval, defaultTimeout time.Duration) *Loader {
 	return &Loader{DefaultInterval: defaultInterval, DefaultTimeout: defaultTimeout}
+}
+
+// WithPingDefaults returns the loader with collector-wide ping defaults set.
+// Ping is independent of SNMP polling (mục 11), so its defaults are supplied
+// separately from DefaultInterval/DefaultTimeout.
+func (l *Loader) WithPingDefaults(defaults PingDefaults) *Loader {
+	l.PingDefaults = defaults
+	return l
 }
 
 // Load reads one or more paths or glob patterns and builds a snapshot without
@@ -196,17 +237,20 @@ func (l *Loader) buildDevice(raw fileDevice, profiles *snmpconfig.Config) (Devic
 	if err := validateAddress(raw.Address); err != nil {
 		return DeviceSnapshot{}, err
 	}
-	if raw.Profile == "" {
-		return DeviceSnapshot{}, fmt.Errorf("profile is required for device %q", raw.ID)
+	// profile and auth are optional as a pair: omitting both makes this a
+	// ping-only device (mục 11), skipped entirely by the SNMP scheduler.
+	// Setting only one is a configuration mistake, not a valid state.
+	hasProfile, hasAuth := raw.Profile != "", raw.Auth != ""
+	if hasProfile != hasAuth {
+		return DeviceSnapshot{}, fmt.Errorf("device %q: profile and auth must both be set (SNMP polling) or both be omitted (ping-only)", raw.ID)
 	}
-	if _, exists := profiles.Modules[raw.Profile]; !exists {
-		return DeviceSnapshot{}, fmt.Errorf("profile %q does not exist for device %q", raw.Profile, raw.ID)
-	}
-	if raw.Auth == "" {
-		return DeviceSnapshot{}, fmt.Errorf("auth is required for device %q", raw.ID)
-	}
-	if _, exists := profiles.Auths[raw.Auth]; !exists {
-		return DeviceSnapshot{}, fmt.Errorf("auth %q does not exist for device %q", raw.Auth, raw.ID)
+	if hasProfile {
+		if _, exists := profiles.Modules[raw.Profile]; !exists {
+			return DeviceSnapshot{}, fmt.Errorf("profile %q does not exist for device %q", raw.Profile, raw.ID)
+		}
+		if _, exists := profiles.Auths[raw.Auth]; !exists {
+			return DeviceSnapshot{}, fmt.Errorf("auth %q does not exist for device %q", raw.Auth, raw.ID)
+		}
 	}
 
 	interval := raw.Interval
@@ -229,6 +273,10 @@ func (l *Loader) buildDevice(raw fileDevice, profiles *snmpconfig.Config) (Devic
 	if err := validateLabels(raw.Labels); err != nil {
 		return DeviceSnapshot{}, fmt.Errorf("device %q: %w", raw.ID, err)
 	}
+	ping, err := l.buildPing(raw)
+	if err != nil {
+		return DeviceSnapshot{}, fmt.Errorf("device %q: %w", raw.ID, err)
+	}
 
 	enabled := true
 	if raw.Enabled != nil {
@@ -243,7 +291,88 @@ func (l *Loader) buildDevice(raw fileDevice, profiles *snmpconfig.Config) (Devic
 		Timeout:  timeout,
 		Enabled:  enabled,
 		Labels:   cloneLabels(raw.Labels),
+		Ping:     ping,
 	}, nil
+}
+
+// buildPing resolves per-device ICMP ping configuration. Ping is a job kind
+// independent of SNMP polling (mục 11.3), so it has its own target/interval/
+// timeout/count and does not inherit the SNMP Interval/Timeout above.
+func (l *Loader) buildPing(raw fileDevice) (PingSnapshot, error) {
+	enabled := l.PingDefaults.Enabled
+	target := ""
+	interval := l.PingDefaults.Interval
+	timeout := l.PingDefaults.Timeout
+	count := l.PingDefaults.Count
+	maxCount := l.PingDefaults.MaxCount
+	if maxCount == 0 {
+		maxCount = DefaultPingMaxCount
+	}
+
+	if raw.Ping != nil {
+		if raw.Ping.Enabled != nil {
+			enabled = *raw.Ping.Enabled
+		}
+		target = raw.Ping.Target
+		if raw.Ping.Interval != 0 {
+			interval = raw.Ping.Interval
+		}
+		if raw.Ping.Timeout != 0 {
+			timeout = raw.Ping.Timeout
+		}
+		if raw.Ping.Count != 0 {
+			count = raw.Ping.Count
+		}
+	}
+
+	if !enabled {
+		return PingSnapshot{}, nil
+	}
+
+	if target == "" {
+		derived, err := hostFromAddress(raw.Address)
+		if err != nil {
+			return PingSnapshot{}, fmt.Errorf("derive ping target: %w", err)
+		}
+		target = derived
+	}
+	if interval <= 0 {
+		return PingSnapshot{}, fmt.Errorf("ping interval must be positive")
+	}
+	if timeout <= 0 {
+		return PingSnapshot{}, fmt.Errorf("ping timeout must be positive")
+	}
+	if interval < timeout {
+		return PingSnapshot{}, fmt.Errorf("ping interval %s must be greater than or equal to ping timeout %s", interval, timeout)
+	}
+	if count <= 0 {
+		return PingSnapshot{}, fmt.Errorf("ping count must be positive")
+	}
+	if maxCount <= 0 {
+		return PingSnapshot{}, fmt.Errorf("ping max count must be positive")
+	}
+	if count > maxCount {
+		return PingSnapshot{}, fmt.Errorf("ping count %d exceeds maximum %d", count, maxCount)
+	}
+
+	return PingSnapshot{
+		Enabled:  true,
+		Target:   target,
+		Interval: interval,
+		Timeout:  timeout,
+		Count:    count,
+	}, nil
+}
+
+// hostFromAddress strips the transport scheme and port from an SNMP device
+// address to derive a default ping target, without performing DNS
+// resolution (mirrors collector.withAutomaticTargetLabels).
+func hostFromAddress(address string) (string, error) {
+	parsed, err := url.Parse(address)
+	if err != nil || parsed.Hostname() == "" {
+		return "", fmt.Errorf("extract host from address %q", address)
+	}
+	return parsed.Hostname(), nil
 }
 
 func validateHeader(parsed inventoryFile, path string) error {

@@ -315,7 +315,9 @@ func buildDesired(snapshot *inventory.Snapshot, profiles *snmpconfig.Config) (ma
 	}
 	desired := make(map[string]*deviceState)
 	for id, device := range snapshot.Devices() {
-		if !device.Enabled {
+		if !device.Enabled || device.Profile == "" {
+			// Profile is empty for ping-only devices (mục 11): they are
+			// scheduled by pinger.Scheduler instead, never by SNMP.
 			continue
 		}
 		module, ok := profiles.Modules[device.Profile]
